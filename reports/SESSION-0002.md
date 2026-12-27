@@ -50,9 +50,10 @@ overlay with GPU/driver info. No game data, engine, or importer added.
      `ld.lld: error: undefined symbol: vkGetPhysicalDeviceProperties2`
      (minSdk 26 Vulkan stubs). Resolved by loading the symbol through
      `vkGetInstanceProcAddr`.
-- **NOT-STARTED** — GitHub Actions build was not required because the
-  Termux build succeeded; workflow was left unchanged. (It will now run
-  `./gradlew assembleDebug` on push; not verified in this session.)
+- **VERIFIED** — GitHub Actions fallback was not required, but after push
+  the existing workflow (JDK 17, unchanged) ran `./gradlew assembleDebug`
+  and succeeded in 1m22s (run 52189491266), uploading the APK artifact.
+  No workflow edits were needed.
 
 ## Device test — SM-S908E
 - **VERIFIED** — `adb install -r app/build/outputs/apk/debug/app-debug.apk`
