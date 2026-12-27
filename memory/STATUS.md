@@ -24,7 +24,7 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0003 INI parser: sections, keys, case-insensitive lookup, duplicate keys/sections, inline `;` comments, unspaced `;` and `=` in values, empty values, comma lists, typed string/int/float/bool accessors and list variants, malformed-line diagnostics (never throws), explicit BINI rejection. Tests pass via CTest locally; parser compiles for arm64-v8a via `app/src/main/cpp/CMakeLists.txt`.
 - **VERIFIED** — TASK-0003 real-file validation (read-only): `DATA/initialworld.ini` 56 sections / 3308 keys / 0 diagnostics; `EXE/freelancer.ini` 10 / 143 / 1 malformed line; `EXE/dacom.ini` 12 / 52 / 34; `EXE/dacomsrv.ini` 5 / 2 / 18; BINI samples shiparch/goods/universe rejected cleanly with 1 diagnostic each. No retail directory was modified; no game data committed.
 - **BLOCKED** — Reading retail shiparch/equipment/universe INI contents needs BINI decoding (1,251/1,255 retail `.ini` files start with BINI magic); not part of text INI parser, NOT-STARTED.
-- **IMPLEMENTED-UNVERIFIED** — GitHub Actions `host-tests` job added for `engine/fldata`; awaiting push-run confirmation.
+- **VERIFIED** — GitHub Actions run `52190814700` on TASK-0003 commit `ec6e959`: `host-tests` job passed in 5s (CMake configure/build/CTest) and `build` job passed in 1m15s (debug APK + artifact).
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task

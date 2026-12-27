@@ -101,8 +101,10 @@ BINI (binary INI) decoding is **NOT-STARTED** and explicitly rejected.
 
 ## GitHub Actions
 
-- **IMPLEMENTED-UNVERIFIED** — `host-tests` job added to
-  `.github/workflows/build.yml`; result will be recorded after push.
+- **VERIFIED** — `host-tests` job added to `.github/workflows/build.yml`.
+  GitHub Actions run `52190814700` on commit `ec6e959` (2026-12-28 UTC):
+  job `host-tests` succeeded in 5s (configure, build, `ctest`) and job
+  `build` succeeded in 1m15s (debug APK + artifact upload). Workflow green.
 
 ## Acceptance checks
 
