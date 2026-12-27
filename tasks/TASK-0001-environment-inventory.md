@@ -1,6 +1,6 @@
 # TASK-0001 — Environment inventory (Milestone 0, part 1)
 
-Status: NOT-STARTED
+Status: DONE
 Executor: OpenCode in Termux (free model). Architect/reviewer: Muse.
 
 ## Goal
@@ -20,10 +20,10 @@ Establish facts, not code. No scaffolding beyond this repo.
    then update `memory/STATUS.md`.
 
 ## Acceptance checks
-- [ ] reports/SESSION-0001.md committed with real outputs
-- [ ] STATUS.md updated; every claim labelled per reporting standard
-- [ ] No game files committed (check `git status` before committing)
-- [ ] Blockers, if any, stated precisely (exact error + what was tried)
+- [x] reports/SESSION-0001.md committed with real outputs
+- [x] STATUS.md updated; every claim labelled per reporting standard
+- [x] No game files committed (check `git status` before committing)
+- [x] Blockers, if any, stated precisely (exact error + what was tried)
 
 ## Out of scope
 Installing toolchains, writing engine code, architecture decision
