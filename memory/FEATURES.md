@@ -1,0 +1,76 @@
+# FEATURES — full-game completion checklist
+
+Status per item: VERIFIED / IMPLEMENTED-UNVERIFIED / BLOCKED / NOT-STARTED.
+Never delete items to make progress look better; mark BLOCKED with reason.
+
+Tiers: T1 vertical slice · T2 playable sandbox · T3 campaign complete ·
+T4 full parity (only tier that may be called "the full game") · T5 FLHDE.
+
+Content coverage is data-derived: generate counts from imported game data
+(systems, bases, gates/holes, lanes, fields, wrecks, ships, items,
+commodities, factions, missions) with verified/total per category.
+
+## M0–M1 Foundations
+- [ ] Environment/toolchain verdict (Termux + GitHub Actions)
+- [ ] Asset inventory of both retail directories (read-only)
+- [ ] Architecture decision recorded in DECISIONS.md
+- [ ] Hello-Vulkan debug APK builds, installs, renders on S22 Ultra
+
+## M2–M3 Vertical slice (T1)
+- [ ] SAF game-data importer: detect version/patch/language/mod/FLHDE,
+      stable error codes, transactional import
+- [ ] Case-insensitive VFS with overlay precedence
+- [ ] Parse INI/UTF/CMP/3DB/MAT; render one real ship/station textured
+- [ ] Touch orbit/fly; in-app diagnostics log
+
+## Front end
+- [ ] Intro, main menu, new/load game, options, credits, pause,
+      death/respawn, MP character creation, server browser
+
+## Flight & navigation
+- [ ] Touch/controller/KBM flight, strafe, reverse, engine kill,
+      afterburner, cruise + disruption, trade lanes + disruption,
+      jump gates/holes, autopilot, formation, docking, landing,
+      nav maps, waypoints, scanning, tractor, loot, jettison
+
+## Combat & damage
+- [ ] Guns/turrets, missiles, torpedoes, mines, countermeasures,
+      shields, hull/component damage, fuses/debris, explosions,
+      collisions, hazards, cloaking, HUD, NPC AI, difficulty scaling
+
+## Universe simulation
+- [ ] Encounters, patrols, traders, police contraband scans,
+      faction reputation + bribes, level/net-worth, statistics,
+      news/rumours, wreck salvage, mining
+
+## Bases & economy (T2)
+- [ ] Bar/ship/equipment/commodity rooms, NPC dialogue, job board,
+      repair/rearm, ship purchase/trade-in, mount rules, trading,
+      random missions (all types), post-campaign free play
+
+## Campaign (T3)
+- [ ] Intro + M01A/M01B, M02–M13: objectives, triggers, THN/RTC
+      cutscenes, dialogue/comms, fail states, checkpoints, level gates,
+      ending, post-campaign transition
+- [ ] Mission matrix: autopilot test + manual playthrough each
+
+## Audio & presentation
+- [ ] Dynamic music, SFX, dialogue, comms, ambient, video playback,
+      particles, nebulae, starspheres, planets, lighting, HUD fidelity
+
+## Multiplayer (required, T4)
+- [ ] Server browser, direct connect, persistent characters, chat,
+      grouping, player trading, PvP, co-op missions, reconnect,
+      vanilla-server compatibility verified (not assumed)
+
+## Mods & FLHDE (T5)
+- [ ] Overlay mod support + activation order, FLHDE
+      download/verify/install/rollback, HD assets, QoL toggles
+      (default: original behaviour)
+
+## Android completeness
+- [ ] Full settings, accessibility, suspend/resume, save
+      export/import/backup (atomic writes + corruption detection),
+      crash diagnostics, storage management, safe graphics defaults
+      + config reset preserving saves, ASTC texture cache/streaming,
+      soak + performance budgets per scene type

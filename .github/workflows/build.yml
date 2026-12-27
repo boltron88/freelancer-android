@@ -1,0 +1,41 @@
+name: Build APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for Android project
+        id: check
+        run: |
+          if [ -f gradlew ]; then
+            echo "has_project=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_project=false" >> "$GITHUB_OUTPUT"
+            echo "No gradlew yet — Android project not scaffolded. Skipping build."
+          fi
+
+      - name: Set up JDK 17
+        if: steps.check.outputs.has_project == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build debug APK
+        if: steps.check.outputs.has_project == 'true'
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK
+        if: steps.check.outputs.has_project == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: freelancer-android-debug
+          path: '**/outputs/apk/debug/*.apk'
+          if-no-files-found: error
