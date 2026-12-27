@@ -1,11 +1,13 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0002 complete)
+Last updated: 2026-12-28 (TASK-0003 complete)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — Environment and asset inventory complete; full evidence in `reports/SESSION-0001.md`.
 - **VERIFIED** — TASK-0002 hello-Vulkan spike complete; native ARM64 Vulkan APK builds in Termux, installs, launches and renders on SM-S908E. Evidence in `reports/SESSION-0002.md` and `reports/SESSION-0002-hello-vulkan.png`.
+- **VERIFIED** — TASK-0003 text INI parser complete: `engine/fldata` library, host CTest tests (1/1 passed), arm64-v8a compilation in APK build, and read-only real-file validation; evidence in `reports/SESSION-0003.md`.
+- **NOT-STARTED** — BINI binary decoding (1,251 of 1,255 retail `.ini` files are BINI, including shiparch/equipment/universe), UTF/CMP/MAT parsing, importer, VFS.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
 ## Verified
@@ -19,7 +21,11 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0002 device logcat tag FLANDROID: GPU `Adreno (TM) 730`, driver `Qualcomm Technologies Inc. Adreno Vulkan Driver (Driver Build: 0c393b63cf, I94e2bd5684, 1746191168 Date: 05/02/25 Compiler Version: EV031.36.08.33 Driver Branch:  )`, Vulkan 1.1.128; swapchain 1080x2316 R8G8B8A8_UNORM, 5 images, presentMode 2; 240 frames presented over ~4 s with cycling hue.
 - **VERIFIED** — TASK-0002 screenshot in `reports/SESSION-0002-hello-vulkan.png`; app force-stopped after test. No game files or proprietary assets committed.
 - **IMPLEMENTED-UNVERIFIED** — Swapchain recreation on rotation/resume is coded but only the startup surfaceChanged recreation was observed.
+- **VERIFIED** — TASK-0003 INI parser: sections, keys, case-insensitive lookup, duplicate keys/sections, inline `;` comments, unspaced `;` and `=` in values, empty values, comma lists, typed string/int/float/bool accessors and list variants, malformed-line diagnostics (never throws), explicit BINI rejection. Tests pass via CTest locally; parser compiles for arm64-v8a via `app/src/main/cpp/CMakeLists.txt`.
+- **VERIFIED** — TASK-0003 real-file validation (read-only): `DATA/initialworld.ini` 56 sections / 3308 keys / 0 diagnostics; `EXE/freelancer.ini` 10 / 143 / 1 malformed line; `EXE/dacom.ini` 12 / 52 / 34; `EXE/dacomsrv.ini` 5 / 2 / 18; BINI samples shiparch/goods/universe rejected cleanly with 1 diagnostic each. No retail directory was modified; no game data committed.
+- **BLOCKED** — Reading retail shiparch/equipment/universe INI contents needs BINI decoding (1,251/1,255 retail `.ini` files start with BINI magic); not part of text INI parser, NOT-STARTED.
+- **IMPLEMENTED-UNVERIFIED** — GitHub Actions `host-tests` job added for `engine/fldata`; awaiting push-run confirmation.
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
-Architecture decision in `memory/DECISIONS.md` remains open; await next brief from reviewer.
+Architecture decision in `memory/DECISIONS.md` remains open and BINI decoding is needed for most retail INIs; await next brief from reviewer.

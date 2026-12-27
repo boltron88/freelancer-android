@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.16)
+project(fldata CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(fldata STATIC src/ini.cpp)
+target_include_directories(fldata PUBLIC include)
+target_compile_features(fldata PUBLIC cxx_std_17)
+target_compile_options(fldata PRIVATE -Wall -Wextra -Wpedantic)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_executable(ini_test tests/ini_test.cpp)
+        target_link_libraries(ini_test PRIVATE fldata)
+        target_compile_options(ini_test PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME ini_test COMMAND ini_test)
+    endif()
+
+    add_executable(ini_validate tools/ini_validate.cpp)
+    target_link_libraries(ini_validate PRIVATE fldata)
+    target_compile_options(ini_validate PRIVATE -Wall -Wextra -Wpedantic)
+endif()

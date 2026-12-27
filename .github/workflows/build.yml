@@ -6,6 +6,20 @@ on:
   workflow_dispatch:
 
 jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure INI parser host tests
+        run: cmake -S engine/fldata -B build-host -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build INI parser host tests
+        run: cmake --build build-host --parallel
+
+      - name: Run INI parser host tests
+        run: ctest --test-dir build-host --output-on-failure
+
   build:
     runs-on: ubuntu-latest
     steps:
