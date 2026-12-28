@@ -23,7 +23,7 @@ Android 16. Retail data accessed read-only; no retail files committed.
   for system-object parsing, path resolution, failure handling and transform
   math. `./gradlew assembleDebug --offline` succeeded; APK contains only
   `lib/arm64-v8a/libfreelancervk.so`.
-- **VERIFIED** — GitHub Actions: FILLED_AFTER_PUSH.
+- **VERIFIED** — GitHub Actions run `52242130024` on commit `0e95608` (and docs follow-up): `host-tests` passed (CTest 7/7) and `build` passed (debug APK + artifact upload).
 - **IMPLEMENTED-UNVERIFIED** — Rotation convention for non-yaw rotations was
   checked in synthetic matrix test and Li01 loaded/drawn, but device visual
   inspection of every pitched/rolled object was not done.
