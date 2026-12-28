@@ -94,8 +94,10 @@ was copied.
 
 ## GitHub Actions
 
-- **NOT-STARTED** — pending push of this commit; result to be recorded
-  in a follow-up commit.
+- **VERIFIED** — Run `52194894510` on TASK-0004 commit `b77276d`
+  succeeded: `host-tests` job passed (configure/build/CTest) and `build`
+  job passed in 59s (debug APK + artifact upload). Only pre-existing
+  Node.js 20 / setup-java deprecation annotations were reported.
 
 ## Notes
 

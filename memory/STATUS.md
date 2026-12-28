@@ -28,6 +28,7 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0004 format sources recorded before use in `THIRD_PARTY.md`: skeeto/binitools README (Unlicense), treewyrm/freelancer docs/modules/INI.md (MIT); no code copied.
 - **VERIFIED** — TASK-0004 host tests pass (CTest 1/1, 0 warnings; existing text tests unchanged; synthetic BINI valid/malformed tests included) and `./gradlew assembleDebug` exit 0 with arm64-v8a `libfldata.a` and `app-debug.apk` (1,895,485 bytes). Device install/launch not re-run for this library-only task, NOT-STARTED.
 - **VERIFIED** — GitHub Actions run `52190814700` on TASK-0003 commit `ec6e959`: `host-tests` job passed in 5s (CMake configure/build/CTest) and `build` job passed in 1m15s (debug APK + artifact).
+- **VERIFIED** — GitHub Actions run `52194894510` on TASK-0004 commit `b77276d`: `host-tests` job passed and `build` job passed in 59s (debug APK + artifact upload).
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
