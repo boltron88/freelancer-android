@@ -80,5 +80,7 @@ tree; intent-extra dev override kept.
 
 ## Commit/CI
 
-- **PENDING** — Commit and push; GitHub Actions confirmation recorded below
-  after the run completes.
+- **VERIFIED** — Code/docs committed and pushed as `0863da4`
+  (`TASK-0009: SAF importer and case-insensitive VFS`); GitHub Actions run
+  `52217414810`: `host-tests` passed (CMake build + CTest 5/5) and `build`
+  passed (debug APK + artifact upload).
