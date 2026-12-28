@@ -108,5 +108,5 @@ confirmed fix for a reproduced failure.
 ## Commit / CI
 
 - **VERIFIED** — Code, report, screenshot and memory updates committed and
-  pushed; GitHub Actions result recorded in `memory/STATUS.md` and final
-  session response.
+  pushed as `e30f53b`; GitHub Actions run `52223975668` passed both
+  `host-tests` (CTest 5/5) and `build` (debug APK + artifact upload).

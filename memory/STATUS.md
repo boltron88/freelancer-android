@@ -24,6 +24,7 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0010 Home/relaunch 3 cycles and recents cycle on updated APK log clean `onPause` → `surfaceDestroyed` → `Stopping render thread` → `Render thread stopped after N frames` → `onResume`/`surfaceCreated` → `FIRST FRAME`, 120 frames/2s; screen-off stops cleanly (`3013 presented frames`).
 - **IMPLEMENTED-UNVERIFIED** — TASK-0010 lifecycle logs added; `vkAcquireNextImageKHR` uses bounded 100 ms timeout loop checking `g_running` (defensive; user-reported app-switch failure not reproduced on device).
 - **BLOCKED** — TASK-0010 lock/unlock resume and isolated notification-shade check: after screen off, SM-S908E is at secure `Bouncer`/`UnintentionalLcdOn` (`Enter PIN`), no PIN available. Exact steps in `reports/SESSION-0010.md`.
+- **VERIFIED** — GitHub Actions run `52223975668` on TASK-0010 commit `e30f53b`: `host-tests` passed (CTest 5/5) and `build` passed (debug APK + artifact upload).
 - **NOT-STARTED** — Animated texture playback / Palette 8-bit textures, ship picker, VFS overlay precedence, version/patch/language/mod/FLHDE detection, stable importer error codes, touch controls, general ship animation.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
