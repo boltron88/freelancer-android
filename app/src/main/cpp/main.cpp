@@ -6,7 +6,9 @@
 #include <vulkan/vulkan_android.h>
 
 #include "fldata/geometry.h"
+#include "fldata/ini.h"
 #include "fldata/material.h"
+#include "fldata/vfs.h"
 #include "ship_shaders.h"
 
 #include <algorithm>
@@ -44,6 +46,7 @@ std::string g_sceneInfo;
 std::mutex g_pathMutex;
 std::string g_modelPath;
 std::string g_materialPath;
+std::string g_importRoot;
 
 const char* vkResultName(VkResult r) {
     switch (r) {
@@ -1085,23 +1088,21 @@ bool createHostBuffer(Renderer& r, VkBuffer& buf, VkDeviceMemory& mem, const voi
     return true;
 }
 
-bool loadShip(Renderer& r, const std::string& modelPath, const std::string& materialPath) {
-    std::ifstream modelFile(modelPath, std::ios::binary);
-    if (!modelFile) {
-        std::string err = "Error: cannot open model " + modelPath + ": " + std::strerror(errno);
+bool loadShip(Renderer& r, fldata::Vfs& vfs, const std::string& modelPath,
+              const std::string& materialPath) {
+    std::string modelBytes, matBytes, readError;
+    if (!vfs.readFile(modelPath, modelBytes, &readError)) {
+        std::string err = "Error: cannot open model " + modelPath + ": " + readError;
         LOGE("%s", err.c_str());
         setSceneInfo(err);
         return false;
     }
-    std::string modelBytes((std::istreambuf_iterator<char>(modelFile)), std::istreambuf_iterator<char>());
-    std::ifstream matFile(materialPath, std::ios::binary);
-    if (!matFile) {
-        std::string err = "Error: cannot open materials " + materialPath + ": " + std::strerror(errno);
+    if (!vfs.readFile(materialPath, matBytes, &readError)) {
+        std::string err = "Error: cannot open materials " + materialPath + ": " + readError;
         LOGE("%s", err.c_str());
         setSceneInfo(err);
         return false;
     }
-    std::string matBytes((std::istreambuf_iterator<char>(matFile)), std::istreambuf_iterator<char>());
 
     try {
         fldata::UtfDocument modelDoc = fldata::UtfDocument::parse(modelBytes);
@@ -1605,13 +1606,26 @@ void renderThread(ANativeWindow* window) {
     if (!createDescriptorResources(r)) goto cleanup;
     if (!createGraphicsPipeline(r)) goto cleanup;
     {
-        std::string modelPath, materialPath;
+        std::string modelPath, materialPath, importRoot;
         {
             std::lock_guard<std::mutex> lock(g_pathMutex);
             modelPath = g_modelPath;
             materialPath = g_materialPath;
+            importRoot = g_importRoot;
         }
-        loadShip(r, modelPath, materialPath);
+        if (modelPath.empty() || materialPath.empty()) {
+            setSceneInfo("Error: no ship paths configured");
+        } else {
+            // Absolute paths keep the TASK-0008 dev intent-extra override alive;
+            // imported data is always resolved case-insensitively through VFS.
+            bool absoluteOverride = !modelPath.empty() && modelPath[0] == '/';
+            fldata::Vfs vfs(absoluteOverride ? "/" : importRoot);
+            if (vfs.empty()) {
+                setSceneInfo("Error: no imported Freelancer data");
+            } else {
+                loadShip(r, vfs, modelPath, materialPath);
+            }
+        }
     }
 
     {
@@ -1710,5 +1724,65 @@ Java_com_freelancer_android_MainActivity_nativeSetAssetPaths(
     }
     if (modelChars) env->ReleaseStringUTFChars(modelPath, modelChars);
     if (materialChars) env->ReleaseStringUTFChars(materialPath, materialChars);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetImportRoot(
+    JNIEnv* env, jclass, jstring importRoot) {
+    const char* chars = importRoot ? env->GetStringUTFChars(importRoot, nullptr) : nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_pathMutex);
+        g_importRoot = chars ? chars : "";
+    }
+    if (chars) env->ReleaseStringUTFChars(importRoot, chars);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeValidateImport(
+    JNIEnv* env, jclass, jstring rootPath) {
+    const char* chars = rootPath ? env->GetStringUTFChars(rootPath, nullptr) : nullptr;
+    std::string root = chars ? chars : "";
+    if (chars) env->ReleaseStringUTFChars(rootPath, chars);
+
+    std::string error;
+    fldata::Vfs vfs(root);
+    if (vfs.empty()) {
+        error = "Import directory is missing or unreadable";
+    } else {
+        const char* required[] = {
+            "DATA/initialworld.ini",
+            "DATA/SHIPS/shiparch.ini",
+            "EXE/freelancer.ini",
+            "DATA/SHIPS/BORDER_WORLD/BW_FIGHTER/bw_fighter.cmp",
+            "DATA/SHIPS/BORDER_WORLD/bw_ships.mat",
+        };
+        for (const char* path : required) {
+            if (!vfs.exists(path)) {
+                if (!error.empty()) error += "; ";
+                error += std::string("missing ") + path;
+            }
+        }
+        if (error.empty()) {
+            for (const char* iniPath : {"DATA/initialworld.ini", "DATA/SHIPS/shiparch.ini"}) {
+                std::string bytes, readError;
+                if (!vfs.readFile(iniPath, bytes, &readError)) {
+                    error = std::string("cannot read ") + iniPath + ": " + readError;
+                    break;
+                }
+                fldata::IniDocument doc = fldata::IniDocument::parse(bytes);
+                if (!doc.diagnostics().empty()) {
+                    const fldata::IniDiagnostic& d = doc.diagnostics().front();
+                    error = std::string("failed to parse ") + iniPath + " at line " +
+                            std::to_string(d.line) + ": " + d.message;
+                    break;
+                }
+                if (doc.sections().empty()) {
+                    error = std::string("failed to parse ") + iniPath + ": no sections";
+                    break;
+                }
+            }
+        }
+    }
+    return env->NewStringUTF(error.c_str());
 }
 

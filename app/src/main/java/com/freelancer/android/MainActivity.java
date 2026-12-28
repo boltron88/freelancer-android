@@ -1,36 +1,72 @@
 package com.freelancer.android;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.StatFs;
+import android.provider.DocumentsContract;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static {
         System.loadLibrary("freelancervk");
     }
 
+    private static final String TAG = "FLANDROID";
+    private static final int REQUEST_PICK_TREE = 9001;
+    private static final String[] REQUIRED_PATHS = {
+            "DATA/initialworld.ini",
+            "DATA/SHIPS/shiparch.ini",
+            "EXE/freelancer.ini",
+            "DATA/SHIPS/BORDER_WORLD/BW_FIGHTER/bw_fighter.cmp",
+            "DATA/SHIPS/BORDER_WORLD/bw_ships.mat",
+    };
+    private static final String MODEL_VIRTUAL =
+            "DATA/SHIPS/BORDER_WORLD/BW_FIGHTER/bw_fighter.cmp";
+    private static final String MATERIAL_VIRTUAL =
+            "DATA/SHIPS/BORDER_WORLD/bw_ships.mat";
+    private static final long MIN_FREE_BYTES = 1024L * 1024 * 1024;
+
     private SurfaceView surfaceView;
     private TextView overlay;
+    private Button importButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long lastPollMs;
     private long lastFrames;
-
-    private static final String RETAIL_DIR =
-            "/storage/emulated/0/Download/Program Files (x86)/Microsoft Games/Freelancer";
+    private boolean renderActive;
+    private volatile boolean importing;
+    private volatile boolean cancelRequested;
+    private Uri treeUri;
 
     private final Runnable statusPoll = new Runnable() {
         @Override
         public void run() {
+            if (!renderActive || importing) return;
             String info = nativeGetGpuInfo();
             String scene = nativeGetSceneInfo();
             long frames = nativeGetFrameCount();
@@ -48,60 +84,391 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 scene = "Scene loading...";
             }
             overlay.setText(info + "\n" + scene + "\nframes: " + frames
-                    + String.format("  fps: %.1f", fps));
+                    + String.format(Locale.US, "  fps: %.1f", fps));
             handler.postDelayed(this, 500);
         }
     };
+
+    private static class Doc {
+        String id;
+        String name;
+        boolean isDir;
+    }
+
+    private static class ImportCancelledException extends Exception {
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        String modelPath = getIntent().getStringExtra("model");
-        String materialPath = getIntent().getStringExtra("materials");
-        if (modelPath == null) {
-            modelPath = RETAIL_DIR + "/DATA/SHIPS/BORDER_WORLD/BW_FIGHTER/bw_fighter.cmp";
-        }
-        if (materialPath == null) {
-            materialPath = RETAIL_DIR + "/DATA/SHIPS/BORDER_WORLD/bw_ships.mat";
-        }
-        nativeSetAssetPaths(modelPath, materialPath);
+        String extraModel = getIntent().getStringExtra("model");
+        String extraMaterial = getIntent().getStringExtra("materials");
+        File importedDir = new File(getFilesDir(), "imported");
+        boolean hasImport = new File(importedDir, "DATA/initialworld.ini").isFile();
+        boolean devOverride = extraModel != null && extraMaterial != null;
 
         FrameLayout root = new FrameLayout(this);
-        surfaceView = new SurfaceView(this);
-        root.addView(surfaceView,
-                new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT));
-
         overlay = new TextView(this);
         overlay.setTextColor(Color.WHITE);
         overlay.setBackgroundColor(0x66000000);
         overlay.setTypeface(Typeface.MONOSPACE);
         overlay.setTextSize(12f);
         overlay.setPadding(24, 24, 24, 24);
-        overlay.setText("Vulkan starting...");
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
+        FrameLayout.LayoutParams overlayLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.START);
-        root.addView(overlay, lp);
+        root.addView(overlay, overlayLp);
 
-        setContentView(root);
-        surfaceView.getHolder().addCallback(this);
+        importButton = new Button(this);
+        importButton.setText("Import folder");
+        FrameLayout.LayoutParams buttonLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        buttonLp.setMargins(24, 24, 48, 96);
+        root.addView(importButton, buttonLp);
+        importButton.setOnClickListener(v -> {
+            if (importing) {
+                cancelRequested = true;
+                importButton.setEnabled(false);
+                importButton.setText("Cancelling...");
+            } else {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                startActivityForResult(intent, REQUEST_PICK_TREE);
+            }
+        });
+
+        if (hasImport || devOverride) {
+            renderActive = true;
+            if (hasImport) {
+                nativeSetImportRoot(importedDir.getAbsolutePath());
+            }
+            String modelPath = extraModel != null ? extraModel : MODEL_VIRTUAL;
+            String materialPath = extraMaterial != null ? extraMaterial : MATERIAL_VIRTUAL;
+            nativeSetAssetPaths(modelPath, materialPath);
+
+            surfaceView = new SurfaceView(this);
+            root.addView(surfaceView,
+                    new FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT));
+            overlay.setText("Vulkan starting...");
+            setContentView(root);
+            surfaceView.getHolder().addCallback(this);
+        } else {
+            overlay.setText("No Freelancer data imported.\n\n"
+                    + "Tap \"Import folder\" and select the folder where Freelancer is installed\n"
+                    + "(the folder containing DATA and EXE).\n"
+                    + "The ISO/installer folder cannot be imported directly.");
+            setContentView(root);
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        handler.post(statusPoll);
+        if (renderActive) handler.post(statusPoll);
     }
 
     @Override
     protected void onPause() {
         handler.removeCallbacks(statusPoll);
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelRequested = true;
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PICK_TREE || resultCode != RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+        treeUri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException e) {
+            Log.w(TAG, "Could not persist SAF permission: " + e.getMessage());
+        }
+        startImport(treeUri);
+    }
+
+    private void startImport(Uri uri) {
+        importing = true;
+        cancelRequested = false;
+        lastProgressMs = 0;
+        importButton.setEnabled(true);
+        importButton.setText("Cancel import");
+        overlay.setText("Checking folder...");
+        handler.removeCallbacks(statusPoll);
+
+        new Thread(() -> runImport(uri), "saf-import").start();
+    }
+
+    private void runImport(Uri uri) {
+        File filesDir = getFilesDir();
+        File staging = new File(filesDir, "import-staging");
+        File imported = new File(filesDir, "imported");
+        File old = new File(filesDir, "import-old");
+        long copiedFiles = 0;
+        long copiedBytes = 0;
+        try {
+            String missing = validateSelection(uri);
+            if (!missing.isEmpty()) {
+                throw new IOException(missing);
+            }
+            long freeBytes = new StatFs(filesDir.getAbsolutePath()).getAvailableBytes();
+            freeBytesForImport = freeBytes;
+            Log.i(TAG, "Import free space: " + formatBytes(freeBytes));
+            if (freeBytes < MIN_FREE_BYTES) {
+                throw new IOException("Not enough free storage: need ~1 GB, available "
+                        + formatBytes(freeBytes));
+            }
+            handler.post(() -> {
+                if (importing && !isDestroyed()) {
+                    overlay.setText("Importing...\nfree space: " + formatBytes(freeBytes)
+                            + "\nfiles: 0\nbytes: 0.0 MB");
+                }
+            });
+            deleteRecursively(staging);
+            if (!staging.mkdirs()) {
+                throw new IOException("Cannot create staging directory");
+            }
+            long[] stats = new long[2];
+            String rootId = DocumentsContract.getTreeDocumentId(uri);
+            copyChildren(uri, rootId, staging, stats);
+            copiedFiles = stats[0];
+            copiedBytes = stats[1];
+            if (copiedFiles == 0) {
+                throw new IOException("Selected folder contains no files");
+            }
+            long[] verified = new long[2];
+            countTree(staging, verified);
+            if (verified[0] != copiedFiles || verified[1] != copiedBytes) {
+                throw new IOException("Staged file check failed: copied " + copiedFiles
+                        + " files/" + copiedBytes + " bytes, found " + verified[0]
+                        + " files/" + verified[1] + " bytes");
+            }
+            String error = nativeValidateImport(staging.getAbsolutePath());
+            if (error != null && !error.isEmpty()) {
+                throw new IOException("Validation failed: " + error);
+            }
+            deleteRecursively(old);
+            if (imported.exists() && !imported.renameTo(old)) {
+                throw new IOException("Cannot move previous import aside");
+            }
+            if (!staging.renameTo(imported)) {
+                if (old.exists() && !old.renameTo(imported)) {
+                    Log.e(TAG, "Failed to restore previous import after swap failure");
+                }
+                throw new IOException("Cannot move staged import into place");
+            }
+            deleteRecursively(old);
+            final long finalFiles = copiedFiles;
+            final long finalBytes = copiedBytes;
+            handler.post(() -> {
+                importing = false;
+                cancelRequested = false;
+                Log.i(TAG, "Import complete: " + finalFiles + " files, "
+                        + finalBytes + " bytes");
+                Toast.makeText(this, "Import complete: " + finalFiles + " files, "
+                        + formatBytes(finalBytes), Toast.LENGTH_LONG).show();
+                recreate();
+            });
+        } catch (ImportCancelledException e) {
+            deleteRecursively(staging);
+            finishImport(false, "Import cancelled. Previous data kept.");
+        } catch (Exception e) {
+            deleteRecursively(staging);
+            Log.e(TAG, "Import failed: " + e.getMessage(), e);
+            finishImport(true, "Import failed: " + e.getMessage());
+        }
+    }
+
+    private void finishImport(boolean showDialog, String message) {
+        handler.post(() -> {
+            importing = false;
+            cancelRequested = false;
+            importButton.setEnabled(true);
+            importButton.setText("Import folder");
+            if (isDestroyed()) return;
+            if (showDialog) {
+                overlay.setText(message);
+                new AlertDialog.Builder(this)
+                        .setTitle("Import failed")
+                        .setMessage(message)
+                        .setPositiveButton("OK", null)
+                        .show();
+            } else {
+                overlay.setText(message);
+            }
+            if (renderActive) handler.post(statusPoll);
+        });
+    }
+
+    private String validateSelection(Uri uri) throws IOException, ImportCancelledException {
+        String rootId = DocumentsContract.getTreeDocumentId(uri);
+        List<String> missing = new ArrayList<>();
+        for (String path : REQUIRED_PATHS) {
+            if (cancelRequested) throw new ImportCancelledException();
+            String[] segments = path.split("/");
+            String current = rootId;
+            boolean found = true;
+            for (int i = 0; i < segments.length; i++) {
+                if (cancelRequested) throw new ImportCancelledException();
+                Doc match = null;
+                for (Doc child : listChildren(uri, current)) {
+                    if (child.name.equalsIgnoreCase(segments[i])) {
+                        match = child;
+                        break;
+                    }
+                }
+                if (match == null || (i < segments.length - 1 && !match.isDir)) {
+                    found = false;
+                    break;
+                }
+                current = match.id;
+            }
+            if (!found) missing.add(path);
+        }
+        if (missing.isEmpty()) return "";
+        StringBuilder message = new StringBuilder(
+                "Not a valid Freelancer installation folder. Missing:\n");
+        for (String path : missing) message.append(" - ").append(path).append('\n');
+        if (looksLikeIsoFolder(uri, rootId)) {
+            message.append("\nThis looks like the installer/ISO folder, which only contains "
+                    + "CAB archives. Install or extract Freelancer first, then select the "
+                    + "installed folder containing DATA and EXE.");
+        }
+        return message.toString();
+    }
+
+    private boolean looksLikeIsoFolder(Uri uri, String rootId) throws IOException {
+        for (Doc child : listChildren(uri, rootId)) {
+            String lower = child.name.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".cab") || lower.contains("freelancer (usa)")
+                    || lower.contains("freelancer_win_en_iso")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<Doc> listChildren(Uri uri, String parentId) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, parentId);
+        String[] projection = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+        };
+        List<Doc> result = new ArrayList<>();
+        try (Cursor cursor = getContentResolver().query(
+                children, projection, null, null, null)) {
+            if (cursor == null) throw new IOException("SAF query returned no cursor");
+            int idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int typeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            while (cursor.moveToNext()) {
+                Doc doc = new Doc();
+                doc.id = cursor.getString(idCol);
+                doc.name = cursor.getString(nameCol);
+                String mime = cursor.getString(typeCol);
+                doc.isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
+                if (doc.name == null) doc.name = "";
+                result.add(doc);
+            }
+        }
+        return result;
+    }
+
+    private void copyChildren(Uri uri, String parentId, File dstDir, long[] stats)
+            throws IOException, ImportCancelledException {
+        for (Doc child : listChildren(uri, parentId)) {
+            if (cancelRequested) throw new ImportCancelledException();
+            String name = child.name;
+            if (name.isEmpty() || name.equals(".") || name.equals("..")
+                    || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0
+                    || name.indexOf('\0') >= 0) {
+                throw new IOException("Unsafe file name from provider: " + name);
+            }
+            File target = new File(dstDir, name);
+            if (child.isDir) {
+                if (!target.mkdirs() && !target.isDirectory()) {
+                    throw new IOException("Cannot create directory " + target.getName());
+                }
+                copyChildren(uri, child.id, target, stats);
+            } else {
+                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(uri, child.id);
+                InputStream in = getContentResolver().openInputStream(docUri);
+                if (in == null) throw new IOException("Cannot open " + child.name);
+                try (InputStream input = in;
+                     OutputStream output = new FileOutputStream(target)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int n;
+                    while ((n = input.read(buffer)) != -1) {
+                        if (cancelRequested) throw new ImportCancelledException();
+                        output.write(buffer, 0, n);
+                        stats[1] += n;
+                        updateProgress(stats[0], stats[1]);
+                    }
+                }
+                stats[0]++;
+                updateProgress(stats[0], stats[1]);
+            }
+        }
+    }
+
+    private long lastProgressMs;
+    private volatile long freeBytesForImport;
+
+    private void updateProgress(long files, long bytes) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastProgressMs < 150) return;
+        lastProgressMs = now;
+        String text = "Importing...\nfree space: " + formatBytes(freeBytesForImport)
+                + "\nfiles: " + files + "\nbytes: " + formatBytes(bytes);
+        handler.post(() -> {
+            if (importing && !isDestroyed()) overlay.setText(text);
+        });
+    }
+
+    private static void countTree(File file, long[] out) {
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) countTree(child, out);
+            }
+        } else if (file.isFile()) {
+            out[0]++;
+            out[1] += file.length();
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursively(child);
+            }
+        }
+        if (!file.delete()) Log.w(TAG, "Could not delete " + file.getAbsolutePath());
+    }
+
+    private static String formatBytes(long bytes) {
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
     @Override
@@ -126,4 +493,6 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native String nativeGetSceneInfo();
     private static native long nativeGetFrameCount();
     private static native void nativeSetAssetPaths(String modelPath, String materialPath);
+    private static native void nativeSetImportRoot(String importRoot);
+    private static native String nativeValidateImport(String rootPath);
 }

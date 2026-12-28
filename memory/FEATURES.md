@@ -19,14 +19,23 @@ commodities, factions, missions) with verified/total per category.
 ## M2–M3 Vertical slice (T1)
 - [ ] SAF game-data importer: detect version/patch/language/mod/FLHDE,
       stable error codes, transactional import
+      (TASK-0009: SAF folder picker, required-file validation, storage check,
+       progress/cancel, staged copy + fldata spot-parse, atomic swap, persisted
+       URI permission IMPLEMENTED-UNVERIFIED; device UI test BLOCKED by secure
+       keyguard PIN; version/patch/language/mod/FLHDE detection and stable error
+       codes NOT-STARTED)
 - [ ] Case-insensitive VFS with overlay precedence
+      (TASK-0009: base case-insensitive VFS over imported tree VERIFIED by host
+       tests and on-device seeded-tree ship load; overlay precedence NOT-STARTED)
 - [ ] Parse INI/UTF/CMP/3DB/MAT; render one real ship/station textured
       (text + BINI INI parser VERIFIED TASK-0003/TASK-0004; UTF parser
        VERIFIED TASK-0005; CMP/3DB geometry extraction VERIFIED TASK-0006;
        MAT material + DDS/Targa texture decoding VERIFIED TASK-0007;
        first real ship (`bw_fighter`) textured/lit/rotating in Vulkan
-       VERIFIED TASK-0008; animated/palette textures, importer, VFS,
-       touch controls and general ship animation NOT-STARTED)
+       VERIFIED TASK-0008; default ship path over VFS VERIFIED TASK-0009;
+       SAF import UI device test BLOCKED by lockscreen PIN; animated/palette
+       textures, ship picker, touch controls and general ship animation
+       NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
 
 ## Front end

@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0008 complete)
+Last updated: 2026-12-28 (TASK-0009 implemented; device UI verification BLOCKED by lockscreen PIN)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
@@ -15,7 +15,11 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0008 first real ship on screen: `bw_fighter` (622 triangles, 15 draws, 9 materials, 6 DXT1 textures) renders textured/lit/slowly rotating with depth test, back-face culling, perspective camera, swapchain recreation and pause/resume on SM-S908E; on-screen overlay shows GPU/path/counts/FPS. Host CTest 4/4 and `./gradlew assembleDebug` exit 0. Device run, logcat counts and screenshot in `reports/SESSION-0008.md` / `reports/evidence/session-0008-ship.png`.
 - **VERIFIED** — TASK-0008 graceful failure: default retail-path launch without broad storage permission shows `Error: cannot open .../bw_fighter.cmp: Permission denied`; device testing used read-only retail copies pushed to app-private storage and explicit `--es model/--es materials` intent extras. No retail files modified.
 - **VERIFIED** — GitHub Actions run `52211216264` on TASK-0008 commit `add749c`: `host-tests` passed and `build` passed (debug APK + artifact upload).
-- **NOT-STARTED** — Animated texture playback / Palette 8-bit textures, importer, VFS, touch controls, general ship animation.
+- **VERIFIED** — TASK-0009 case-insensitive VFS (`engine/fldata/{include/fldata/vfs.h,src/vfs.cpp,tests/vfs_test.cpp}`) passes synthetic host tests (CTest 5/5: `ini_test`, `utf_test`, `geometry_test`, `material_test`, `vfs_test`); covers mixed case, backslashes, duplicate slashes, `.`, traversal/NUL rejection, missing paths, directory lookup and exact absolute dev override fallback. `./gradlew assembleDebug` exit 0.
+- **VERIFIED** — TASK-0009 model/material loading now goes through `fldata::Vfs::readFile`; retail spot-parse via fldata: `DATA/initialworld.ini` 56 sections / 0 diagnostics, `DATA/SHIPS/shiparch.ini` 472 sections / 0 diagnostics. On-device updated debug APK with files seed-copied to `files/imported` (not SAF) and no intent extras logged `Ship loaded: bw_fighter.cmp | parts=7 joints=6 | tris=622 draws=15 mats=9 tex=6 | fmt=dxt1 1080x2316`; seeded files removed after test.
+- **IMPLEMENTED-UNVERIFIED** — TASK-0009 SAF importer in `MainActivity.java`: `ACTION_OPEN_DOCUMENT_TREE`, persisted read permission, required-file validation with ISO-folder hint, free-space check, progress/cancel, recursive staged copy, staged file/byte verification, fldata spot-parse validation, atomic swap with rollback, relaunch detection; compiled into arm64-v8a APK but UI flow not exercised on device.
+- **BLOCKED** — TASK-0009 device interactive verification and screenshot: SM-S908E secure keyguard PIN (`mCurrentFocus=Window{13e459a u0 Bouncer}`, uiautomator `text="Enter PIN"`); no PIN available; app surface stops behind lock (`Render thread stopped after 0 presented frames`). Exact blocker, commands and what would unblock are in `reports/SESSION-0009.md`.
+- **NOT-STARTED** — Animated texture playback / Palette 8-bit textures, ship picker, VFS overlay precedence, version/patch/language/mod/FLHDE detection, stable importer error codes, touch controls, general ship animation.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
 ## Verified
@@ -47,4 +51,4 @@ M0 — Environment, asset inventory, architecture decision.
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
-Await next brief from reviewer (TASK-0009 not started). Architecture decision in `memory/DECISIONS.md` remains open; importer/VFS and touch controls not started.
+Await next brief from reviewer. Before closing TASK-0009 device acceptance, unlock the SM-S908E and run the SAF picker/import/relaunch/screenshot checks listed in `reports/SESSION-0009.md`. Architecture decision in `memory/DECISIONS.md` remains open.
