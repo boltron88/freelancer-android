@@ -64,5 +64,6 @@ FLANDROID: FIRST FRAME presented: extent 1080x2316 draws=15 indices=1866 texture
 
 ## Commit/CI
 
-Pending commit and GitHub Actions verification in this session; final run
-status recorded in `memory/STATUS.md`.
+**VERIFIED** — Code/docs committed and pushed (`add749c`); GitHub Actions run
+`52211216264`: `host-tests` passed and `build` passed (debug APK + artifact
+upload).

@@ -14,6 +14,7 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — GitHub Actions run `52207495536` on TASK-0007 commit `cb5640a`: `host-tests` passed (CMake configure/build/CTest 4/4) and `build` passed (debug APK + artifact upload).
 - **VERIFIED** — TASK-0008 first real ship on screen: `bw_fighter` (622 triangles, 15 draws, 9 materials, 6 DXT1 textures) renders textured/lit/slowly rotating with depth test, back-face culling, perspective camera, swapchain recreation and pause/resume on SM-S908E; on-screen overlay shows GPU/path/counts/FPS. Host CTest 4/4 and `./gradlew assembleDebug` exit 0. Device run, logcat counts and screenshot in `reports/SESSION-0008.md` / `reports/evidence/session-0008-ship.png`.
 - **VERIFIED** — TASK-0008 graceful failure: default retail-path launch without broad storage permission shows `Error: cannot open .../bw_fighter.cmp: Permission denied`; device testing used read-only retail copies pushed to app-private storage and explicit `--es model/--es materials` intent extras. No retail files modified.
+- **VERIFIED** — GitHub Actions run `52211216264` on TASK-0008 commit `add749c`: `host-tests` passed and `build` passed (debug APK + artifact upload).
 - **NOT-STARTED** — Animated texture playback / Palette 8-bit textures, importer, VFS, touch controls, general ship animation.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
