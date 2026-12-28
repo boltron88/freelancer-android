@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0009 implemented; device UI verification BLOCKED by lockscreen PIN)
+Last updated: 2026-12-28 (TASK-0010 rendering fixes; lock/unlock resume BLOCKED by lockscreen PIN)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
@@ -20,6 +20,10 @@ M0 — Environment, asset inventory, architecture decision.
 - **IMPLEMENTED-UNVERIFIED** — TASK-0009 SAF importer in `MainActivity.java`: `ACTION_OPEN_DOCUMENT_TREE`, persisted read permission, required-file validation with ISO-folder hint, free-space check, progress/cancel, recursive staged copy, staged file/byte verification, fldata spot-parse validation, atomic swap with rollback, relaunch detection; compiled into arm64-v8a APK but UI flow not exercised on device.
 - **BLOCKED** — TASK-0009 device interactive verification and screenshot: SM-S908E secure keyguard PIN (`mCurrentFocus=Window{13e459a u0 Bouncer}`, uiautomator `text="Enter PIN"`); no PIN available; app surface stops behind lock (`Render thread stopped after 0 presented frames`). Exact blocker, commands and what would unblock are in `reports/SESSION-0009.md`.
 - **VERIFIED** — GitHub Actions run `52217414810` on TASK-0009 commit `0863da4`: `host-tests` passed (CTest 5/5) and `build` passed (debug APK + artifact upload).
+- **VERIFIED** — TASK-0010 projection Y flip (`m[5] = -f`) fixes upside-down/inside-out `bw_fighter` on SM-S908E; landscape lock (`sensorLandscape`) + SurfaceView z-order/`fitsSystemWindows` fix gives readable overlay/button in 2316x1080 screen (`Surface 2115x1080`); evidence `reports/evidence/session-0010-landscape.png`. Host CTest 5/5, `./gradlew assembleDebug` exit 0, `adb install -r` exit 0.
+- **VERIFIED** — TASK-0010 Home/relaunch 3 cycles and recents cycle on updated APK log clean `onPause` → `surfaceDestroyed` → `Stopping render thread` → `Render thread stopped after N frames` → `onResume`/`surfaceCreated` → `FIRST FRAME`, 120 frames/2s; screen-off stops cleanly (`3013 presented frames`).
+- **IMPLEMENTED-UNVERIFIED** — TASK-0010 lifecycle logs added; `vkAcquireNextImageKHR` uses bounded 100 ms timeout loop checking `g_running` (defensive; user-reported app-switch failure not reproduced on device).
+- **BLOCKED** — TASK-0010 lock/unlock resume and isolated notification-shade check: after screen off, SM-S908E is at secure `Bouncer`/`UnintentionalLcdOn` (`Enter PIN`), no PIN available. Exact steps in `reports/SESSION-0010.md`.
 - **NOT-STARTED** — Animated texture playback / Palette 8-bit textures, ship picker, VFS overlay precedence, version/patch/language/mod/FLHDE detection, stable importer error codes, touch controls, general ship animation.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
@@ -52,4 +56,4 @@ M0 — Environment, asset inventory, architecture decision.
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
-Await next brief from reviewer. Before closing TASK-0009 device acceptance, unlock the SM-S908E and run the SAF picker/import/relaunch/screenshot checks listed in `reports/SESSION-0009.md`. Architecture decision in `memory/DECISIONS.md` remains open.
+Await next brief from reviewer. Unlock the SM-S908E (enter PIN once) to finish pending device checks: isolated notification-shade and post-lock resume verification for TASK-0010, plus SAF picker/import/relaunch checks for TASK-0009 listed in `reports/SESSION-0009.md`. Architecture decision in `memory/DECISIONS.md` remains open.

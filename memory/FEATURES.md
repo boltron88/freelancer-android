@@ -33,7 +33,11 @@ commodities, factions, missions) with verified/total per category.
        MAT material + DDS/Targa texture decoding VERIFIED TASK-0007;
        first real ship (`bw_fighter`) textured/lit/rotating in Vulkan
        VERIFIED TASK-0008; default ship path over VFS VERIFIED TASK-0009;
-       SAF import UI device test BLOCKED by lockscreen PIN; animated/palette
+       upright/exterior ship + landscape layout/overlay VERIFIED TASK-0010
+       (`reports/evidence/session-0010-landscape.png`); Home/recents/screen-off
+       lifecycle transitions VERIFIED TASK-0010; lock/unlock resume and
+       isolated notification-shade check BLOCKED by lockscreen PIN; SAF
+       import UI device test BLOCKED by lockscreen PIN; animated/palette
        textures, ship picker, touch controls and general ship animation
        NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log

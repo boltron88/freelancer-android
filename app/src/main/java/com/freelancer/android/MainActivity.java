@@ -110,6 +110,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         boolean devOverride = extraModel != null && extraMaterial != null;
 
         FrameLayout root = new FrameLayout(this);
+        root.setFitsSystemWindows(true);
         overlay = new TextView(this);
         overlay.setTextColor(Color.WHITE);
         overlay.setBackgroundColor(0x66000000);
@@ -153,7 +154,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             nativeSetAssetPaths(modelPath, materialPath);
 
             surfaceView = new SurfaceView(this);
-            root.addView(surfaceView,
+            root.addView(surfaceView, 0,
                     new FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
                             FrameLayout.LayoutParams.MATCH_PARENT));
@@ -172,17 +173,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onResume() {
         super.onResume();
+        Log.i(TAG, "onResume renderActive=" + renderActive);
         if (renderActive) handler.post(statusPoll);
     }
 
     @Override
     protected void onPause() {
+        Log.i(TAG, "onPause");
         handler.removeCallbacks(statusPoll);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        Log.i(TAG, "onDestroy");
         cancelRequested = true;
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -473,16 +477,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
+        Log.i(TAG, "surfaceCreated " + surfaceView.getWidth() + "x" + surfaceView.getHeight());
         nativeSurfaceCreated(holder.getSurface(), surfaceView.getWidth(), surfaceView.getHeight());
     }
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        Log.i(TAG, "surfaceChanged " + width + "x" + height);
         nativeSurfaceChanged(width, height);
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
+        Log.i(TAG, "surfaceDestroyed");
         nativeSurfaceDestroyed();
     }
 

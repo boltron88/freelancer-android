@@ -1362,7 +1362,8 @@ void mat4Perspective(float m[16], float fovy, float aspect, float nearZ, float f
     std::fill(m, m + 16, 0.0f);
     float f = 1.0f / std::tan(fovy * 0.5f);
     m[0] = f / aspect;
-    m[5] = f;
+    // Vulkan NDC +y points down, so negate to keep world +y up and CCW front faces.
+    m[5] = -f;
     m[10] = farZ / (nearZ - farZ);
     m[11] = -1.0f;
     m[14] = nearZ * farZ / (nearZ - farZ);
@@ -1396,8 +1397,12 @@ void mat4Mul(float out[16], const float a[16], const float b[16]) {
 
 bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_point start) {
     uint32_t imageIndex = 0;
-    VkResult res = vkAcquireNextImageKHR(r.device, r.swapchain, UINT64_MAX,
-                                         r.imageAvailable, VK_NULL_HANDLE, &imageIndex);
+    VkResult res;
+    do {
+        res = vkAcquireNextImageKHR(r.device, r.swapchain, 100000000ULL,
+                                    r.imageAvailable, VK_NULL_HANDLE, &imageIndex);
+    } while (res == VK_TIMEOUT && g_running.load());
+    if (res == VK_TIMEOUT) return false;
     if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR) {
         LOGI("vkAcquireNextImageKHR returned %s, recreating swapchain", vkResultName(res));
         return recreateSwapchain(r);
@@ -1649,6 +1654,7 @@ cleanup:
 }
 
 void stopThread() {
+    if (g_thread.joinable()) LOGI("Stopping render thread");
     g_running.store(false);
     if (g_thread.joinable()) {
         g_thread.join();
@@ -1671,6 +1677,7 @@ Java_com_freelancer_android_MainActivity_nativeSurfaceCreated(
     g_windowHeight.store(static_cast<uint32_t>(height > 0 ? height : 0));
     g_resizeRequested.store(false);
     g_running.store(true);
+    LOGI("Surface created %dx%d, starting render thread", width, height);
     g_thread = std::thread(renderThread, window);
 }
 
@@ -1680,10 +1687,12 @@ Java_com_freelancer_android_MainActivity_nativeSurfaceChanged(
     if (width > 0) g_windowWidth.store(static_cast<uint32_t>(width));
     if (height > 0) g_windowHeight.store(static_cast<uint32_t>(height));
     g_resizeRequested.store(true);
+    LOGI("Surface changed %dx%d", width, height);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_freelancer_android_MainActivity_nativeSurfaceDestroyed(JNIEnv*, jclass) {
+    LOGI("Surface destroyed");
     stopThread();
 }
 
