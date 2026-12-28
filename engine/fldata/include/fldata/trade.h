@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "fldata/mission.h"
+
 namespace fldata {
 class Vfs;
 }
@@ -35,6 +37,7 @@ struct PlayerState {
     float pitch = 0.0f;
     float hull = 0.0f;
     float shield = 0.0f;
+    fldata::mission::State mission;
 };
 
 // Parses one [BaseGood] block from market_commodities.ini and joins its

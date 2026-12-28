@@ -327,7 +327,7 @@ const char* tradeErrorText(TradeError e) {
 
 std::string serializeSave(const PlayerState& s) {
     std::ostringstream body;
-    body << "version=1\n";
+    body << "version=2\n";
     body << "credits=" << s.credits << "\n";
     body << "cargo=";
     for (size_t i = 0; i < s.cargo.size(); ++i) {
@@ -344,6 +344,18 @@ std::string serializeSave(const PlayerState& s) {
     body << "pitch=" << s.pitch << "\n";
     body << "hull=" << s.hull << "\n";
     body << "shield=" << s.shield << "\n";
+    const auto& m = s.mission;
+    body << "mission_active=" << (m.active ? 1 : 0) << "\n";
+    body << "mission_id=" << m.id << "\n";
+    body << "mission_kind=" << m.kind << "\n";
+    body << "mission_title=" << m.title << "\n";
+    body << "mission_target=" << m.targetName << "\n";
+    body << "mission_system=" << m.system << "\n";
+    body << "mission_base=" << m.targetBase << "\n";
+    body << "mission_count=" << m.targetCount << "\n";
+    body << "mission_progress=" << m.progress << "\n";
+    body << "mission_reward=" << m.reward << "\n";
+    body << "mission_serial=" << m.serial << "\n";
     std::string prefix = body.str();
     std::ostringstream out;
     out << prefix << "checksum=" << std::hex << std::setw(16) << std::setfill('0')
@@ -417,9 +429,9 @@ bool parseSave(const std::string& data, PlayerState& out) {
         if (!get(k, v)) return false;
         vals.push_back(v);
     }
-    if (fields.size() != 11) return false;
-
-    if (vals[0] != "1") return false;
+    const bool v2 = (vals[0] == "2");
+    if (vals[0] != "1" && !v2) return false;
+    if (fields.size() != (v2 ? 22u : 11u)) return false;
     long long credits = 0;
     if (!parseInt(vals[1], credits) || credits < 0) return false;
 
@@ -460,6 +472,70 @@ bool parseSave(const std::string& data, PlayerState& out) {
         return false;
     }
     if (s.hull < 0.0f || s.shield < 0.0f) return false;
+    if (v2) {
+        static const char* kMissionKeys[] = {
+            "mission_active", "mission_id", "mission_kind", "mission_title",
+            "mission_target", "mission_system", "mission_base", "mission_count",
+            "mission_progress", "mission_reward", "mission_serial"};
+        std::string v[11];
+        for (int i = 0; i < 11; ++i) {
+            if (!get(kMissionKeys[i], v[i])) return false;
+        }
+        auto missionToken = [](const std::string& t) {
+            if (t.size() > 96) return false;
+            for (char c : t) {
+                if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' ||
+                      c == '.'))
+                    return false;
+            }
+            return true;
+        };
+        auto missionTitle = [](const std::string& t) {
+            if (t.empty() || t.size() > 128) return false;
+            for (char c : t) {
+                if (!(std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == ':' ||
+                      c == '-' || c == '_' || c == '.'))
+                    return false;
+            }
+            return true;
+        };
+        auto& m = s.mission;
+        if (v[0] != "0" && v[0] != "1") return false;
+        m.active = (v[0] == "1");
+        long long id = 0, kind = 0, count = 0, progress = 0, reward = 0, serial = 0;
+        if (!parseInt(v[1], id) || !parseInt(v[2], kind) || !parseInt(v[7], count) ||
+            !parseInt(v[8], progress) || !parseInt(v[9], reward) || !parseInt(v[10], serial)) {
+            return false;
+        }
+        if (id < 0 || kind < 0 || kind > 2 || count < 0 || count > 100 || progress < 0 ||
+            progress > count || reward < 0 || reward > 1000000000000LL || serial < 0) {
+            return false;
+        }
+        m.id = static_cast<int>(id);
+        m.kind = static_cast<int>(kind);
+        m.targetCount = static_cast<int>(count);
+        m.progress = static_cast<int>(progress);
+        m.reward = reward;
+        m.serial = static_cast<int>(serial);
+        if (m.active) {
+            if (!missionTitle(v[3]) || !missionToken(v[4]) || !missionToken(v[5]))
+                return false;
+            m.title = v[3];
+            m.targetName = v[4];
+            m.system = v[5];
+            if (m.kind == fldata::mission::Courier) {
+                if (!missionToken(v[6])) return false;
+                m.targetBase = v[6];
+            } else if (!v[6].empty()) {
+                return false;
+            }
+            if (m.kind != fldata::mission::Courier && m.targetCount == 0) return false;
+            if (m.kind == fldata::mission::Courier && m.targetCount != 0) return false;
+        } else if (!v[3].empty() || !v[4].empty() || !v[5].empty() || !v[6].empty() ||
+                   id != 0 || count != 0 || progress != 0 || reward != 0) {
+            return false;
+        }
+    }
     out = std::move(s);
     return true;
 }

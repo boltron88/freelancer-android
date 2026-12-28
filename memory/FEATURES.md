@@ -118,8 +118,15 @@ commodities, factions, missions) with verified/total per category.
       random missions (all types), post-campaign free play
       (TASK-0018 commodity trading VERIFIED for Li01 Manhattan + Li01_06
       data-driven prices, BUY/SELL and credits/cargo save persistence;
-      ship/equipment dealers, other bases/systems, missions and rooms
-      NOT-STARTED; see `reports/SESSION-0018.md`)
+      TASK-0019 job board + mission vertical slice VERIFIED for Li01
+      Manhattan: 3 deterministic Bounty/Strike/Courier offers from retail
+      diff2money/killablesolars tables, ACCEPT/ABANDON, marked NPC targets,
+      objective HUD, combat/dock completion, payout, mission save v2 +
+      v1 migration; other-system boards, random vignette mission types,
+      reputation/faction effects, bar NPCs/rumours and campaign story
+      missions NOT-STARTED; ship/equipment dealers, other bases/systems
+      and rooms NOT-STARTED; see `reports/SESSION-0018.md` and
+      `reports/SESSION-0019.md`)
 
 ## Campaign (T3)
 - [ ] Intro + M01A/M01B, M02–M13: objectives, triggers, THN/RTC

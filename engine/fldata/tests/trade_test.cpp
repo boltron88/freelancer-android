@@ -2,6 +2,9 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <sstream>
 #include <string>
 
 using namespace fldata::trade;
@@ -111,7 +114,18 @@ int main() {
     r = buy(s, fortBush, 35, 0, 0);
     assert(r.error == TradeError::InvalidQuantity);
 
-    // Save/load round trip.
+    // Save/load round trip, including active mission persistence (v2).
+    s.mission.active = true;
+    s.mission.id = 12;
+    s.mission.kind = fldata::mission::Strike;
+    s.mission.title = "Strike: rm_fighter";
+    s.mission.targetName = "rm_fighter";
+    s.mission.system = "Li01";
+    s.mission.targetBase.clear();
+    s.mission.targetCount = 2;
+    s.mission.progress = 1;
+    s.mission.reward = 4200;
+    s.mission.serial = 4;
     std::string saved = serializeSave(s);
     PlayerState loaded;
     assert(parseSave(saved, loaded));
@@ -125,6 +139,31 @@ int main() {
     assert(std::fabs(loaded.hull - s.hull) < 1e-3f);
     assert(std::fabs(loaded.shield - s.shield) < 1e-3f);
     assert(cargoQty(loaded, "commodity_boron") == 35);
+    assert(loaded.mission.active);
+    assert(loaded.mission.id == 12);
+    assert(loaded.mission.kind == fldata::mission::Strike);
+    assert(loaded.mission.title == "Strike: rm_fighter");
+    assert(loaded.mission.targetName == "rm_fighter");
+    assert(loaded.mission.system == "Li01");
+    assert(loaded.mission.targetBase.empty());
+    assert(loaded.mission.targetCount == 2 && loaded.mission.progress == 1);
+    assert(loaded.mission.reward == 4200 && loaded.mission.serial == 4);
+
+    // Migration: a legacy v1 save (11 fields, no mission) loads inactive.
+    std::string v1 =
+        "version=1\ncredits=50000\ncargo=\nsystem=Li01\ndocked=0\nstation=\n"
+        "pos=0, 0, 0\nyaw=0\npitch=0\nhull=100\nshield=100\n";
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char ch : v1) {
+        h ^= ch;
+        h *= 1099511628211ULL;
+    }
+    std::ostringstream v1s;
+    v1s << v1 << "checksum=" << std::hex << std::setw(16) << std::setfill('0') << h << "\n";
+    PlayerState migrated;
+    assert(parseSave(v1s.str(), migrated));
+    assert(migrated.credits == 50000);
+    assert(!migrated.mission.active && migrated.mission.serial == 0);
 
     // Corruption cases must be rejected, never partially trusted.
     PlayerState corrupt;
@@ -139,9 +178,9 @@ int main() {
     std::string noChecksum = saved.substr(0, saved.find("checksum="));
     assert(!parseSave(noChecksum, corrupt));
     std::string wrongVersion = saved;
-    size_t v = wrongVersion.find("version=1");
+    size_t v = wrongVersion.find("version=2");
     assert(v != std::string::npos);
-    wrongVersion.replace(v, 9, "version=2");
+    wrongVersion.replace(v, 9, "version=9");
     // Recompute checksum isn't easy here; wrong version with old checksum is rejected anyway.
     assert(!parseSave(wrongVersion, corrupt));
 

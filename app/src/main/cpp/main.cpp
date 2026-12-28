@@ -95,6 +95,13 @@ std::vector<fldata::trade::Commodity> g_market;
 std::string g_marketBase;
 std::string g_tradeNotice;
 int g_marketVersion = 0;
+std::string g_missionNotice;
+std::vector<fldata::mission::Offer> g_missionOffers;
+int g_missionVersion = 0;
+int g_pendingMissionAction = -1;
+int g_pendingMissionOffer = -1;
+std::vector<std::string> g_recentKills;
+bool g_missionBoardOpen = false;
 int g_cargoCapacity = 0;
 float g_targetScreen[5] = {0, 0, 0, 0, 0};
 int g_dockPhase = 0;
@@ -2295,8 +2302,26 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                           npcAlive, g_npcWorld.npcKills, g_npcWorld.npcRespawns,
                           g_npcWorld.playerShots, g_npcWorld.npcShots,
                           g_npcWorld.playerHits, g_npcWorld.npcHits);
+            std::string missionLine = "MISSION: none (job board at Manhattan)";
+            {
+                std::lock_guard<std::mutex> lock(g_tradeMutex);
+                const auto& m = g_playerState.mission;
+                std::ostringstream ms;
+                if (m.active) {
+                    ms << "MISSION: " << m.title << " | target=" << m.targetName
+                       << " | progress=" << m.progress << "/" << m.targetCount;
+                    if (m.kind == fldata::mission::Courier) {
+                        ms << " | dock at " << m.targetBase;
+                    } else {
+                        ms << " | marked NPC=TARGET:" << m.targetName;
+                    }
+                    ms << " | reward=$" << m.reward;
+                }
+                if (!g_missionNotice.empty()) ms << " || " << g_missionNotice;
+                if (!ms.str().empty()) missionLine = ms.str();
+            }
             std::lock_guard<std::mutex> lock(g_infoMutex);
-            g_flightInfo = fi;
+            g_flightInfo = std::string(fi) + "\n" + missionLine;
             g_combatInfo = ci;
         }
         if (flightInfoTick % 20 == 0) {
@@ -2636,6 +2661,70 @@ static bool savePlayerStateLocked() {
     return true;
 }
 
+// Retail Manhattan base nickname; job board offers only live here.
+static bool isMissionBoardBase(const std::string& base) {
+    return lowerAscii(base) == "li01_08_base";
+}
+
+// Caller holds g_tradeMutex.
+static void completeMissionLocked(const char* how) {
+    auto& m = g_playerState.mission;
+    if (!m.active) return;
+    g_playerState.credits += m.reward;
+    std::ostringstream ss;
+    ss << "MISSION COMPLETE: " << m.title << " +$" << m.reward << " (" << how << ")";
+    g_missionNotice = ss.str();
+    LOGI("mission: completed id=%d title=\"%s\" payout=%lld credits=%lld via=%s",
+         m.id, m.title.c_str(), m.reward, g_playerState.credits, how);
+    fldata::mission::clearCompleted(m);
+    ++g_missionVersion;
+}
+
+// Caller holds g_tradeMutex.
+static void rebuildMissionOffersLocked(fldata::Vfs* vfs, const Renderer& r,
+                                       const std::string& systemNick,
+                                       const std::string& boardBase) {
+    g_missionOffers.clear();
+    if (vfs) {
+        std::string moneyText, solarText, err;
+        if (vfs->readFile("DATA/RANDOMMISSIONS/diff2money.ini", moneyText, &err) &&
+            vfs->readFile("DATA/RANDOMMISSIONS/killablesolars.ini", solarText, &err)) {
+            std::vector<fldata::mission::RewardRow> table =
+                fldata::mission::parseRewardTable(moneyText);
+            std::vector<fldata::mission::KillableSolar> solars =
+                fldata::mission::parseKillableSolars(solarText);
+            std::vector<std::string> destinations;
+            for (const auto& o : r.systemObjects) {
+                if (!o.dockable || o.base.empty()) continue;
+                std::string b = o.base;
+                if (lowerAscii(b) == lowerAscii(boardBase)) continue;
+                bool dup = false;
+                for (const auto& d : destinations) {
+                    if (lowerAscii(d) == lowerAscii(b)) { dup = true; break; }
+                }
+                if (!dup) destinations.push_back(b);
+            }
+            g_missionOffers = fldata::mission::generateOffers(
+                table, solars, destinations, systemNick, g_playerState.mission.serial, 3);
+        }
+    }
+    if (g_missionOffers.empty()) g_missionNotice = "Job board unavailable: retail mission tables missing";
+    ++g_missionVersion;
+}
+
+// Caller holds g_tradeMutex. Renames mission-target NPCs so they are identifiable.
+static void applyMissionTargetNamesLocked() {
+    static const char* kDefaultNames[3] = {"Patrol Alpha", "Patrol Bravo", "Elite One"};
+    const auto& m = g_playerState.mission;
+    for (int i = 0; i < fldata::npc::kMaxNpcs; ++i) {
+        std::string want = kDefaultNames[i];
+        if (m.active && m.kind != fldata::mission::Courier && i < m.targetCount) {
+            want = "TARGET:" + m.targetName;
+        }
+        if (g_npcWorld.npcs[i].name != want) g_npcWorld.npcs[i].name = want;
+    }
+}
+
 // Caller holds g_tradeMutex.
 static void resetNewGameLocked(fldata::Vfs& vfs, const std::string& notice) {
     int credits = fldata::trade::loadStartingCredits(vfs);
@@ -2776,7 +2865,84 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
             ++g_marketVersion;
         }
     }
-    if (changed || forceSave) savePlayerStateLocked();
+    bool missionDirty = false;
+    // Combat kills reported by the NPC event loop since the previous frame.
+    std::vector<std::string> kills;
+    kills.swap(g_recentKills);
+    for (const std::string& victim : kills) {
+        if (!g_playerState.mission.active) break;
+        if (fldata::mission::reportKill(g_playerState.mission, victim)) {
+            LOGI("mission: kill target=%s progress=%d/%d", victim.c_str(),
+                 g_playerState.mission.progress, g_playerState.mission.targetCount);
+            if (fldata::mission::isComplete(g_playerState.mission)) {
+                completeMissionLocked("combat");
+                missionDirty = true;
+            }
+        }
+    }
+    // Courier mission completes on docking at the destination base.
+    if (g_playerState.mission.active && g_playerState.mission.kind == fldata::mission::Courier &&
+        docked && fldata::mission::arriveAtBase(g_playerState.mission, base) &&
+        fldata::mission::isComplete(g_playerState.mission)) {
+        completeMissionLocked("docking");
+        missionDirty = true;
+    }
+    // Job-board accept/abandon requests from the UI.
+    if (g_pendingMissionAction >= 0) {
+        int action = g_pendingMissionAction;
+        int idx = g_pendingMissionOffer;
+        g_pendingMissionAction = -1;
+        g_pendingMissionOffer = -1;
+        if (docked && isMissionBoardBase(base) && action == 0 && !g_playerState.mission.active &&
+            idx >= 0 && idx < static_cast<int>(g_missionOffers.size())) {
+            if (fldata::mission::accept(g_playerState.mission, g_missionOffers[idx])) {
+                std::ostringstream ss;
+                ss << "Accepted: " << g_playerState.mission.title << " (+$"
+                   << g_playerState.mission.reward << ")";
+                g_missionNotice = ss.str();
+                LOGI("mission: accepted id=%d title=\"%s\" reward=%lld count=%d",
+                     g_playerState.mission.id, g_playerState.mission.title.c_str(),
+                     g_playerState.mission.reward, g_playerState.mission.targetCount);
+                missionDirty = true;
+                ++g_missionVersion;
+            }
+        } else if (docked && isMissionBoardBase(base) && action == 1 &&
+                   g_playerState.mission.active) {
+            fldata::mission::abandon(g_playerState.mission);
+            ++g_playerState.mission.serial;
+            g_missionNotice = "Mission abandoned";
+            LOGI("mission: abandoned");
+            missionDirty = true;
+            ++g_missionVersion;
+        } else {
+            g_missionNotice = "Job board is only available while docked at Manhattan";
+            ++g_missionVersion;
+        }
+    }
+    // Job board offers are generated only at Manhattan and refresh after accept/abandon/complete.
+    static bool boardOpen = false;
+    static std::string boardBase;
+    static int boardSerial = -1;
+    bool onBoard = docked && isMissionBoardBase(base);
+    if (onBoard) {
+        if (changed || !boardOpen || boardBase != base ||
+            boardSerial != g_playerState.mission.serial) {
+            if (changed && !missionDirty) g_missionNotice.clear();
+            rebuildMissionOffersLocked(vfs, r, systemNick, base);
+            boardOpen = true;
+            boardBase = base;
+            boardSerial = g_playerState.mission.serial;
+        }
+    } else if (boardOpen || !g_missionOffers.empty()) {
+        g_missionOffers.clear();
+        boardOpen = false;
+        boardBase.clear();
+        boardSerial = -1;
+        ++g_missionVersion;
+    }
+    g_missionBoardOpen = onBoard;
+    applyMissionTargetNamesLocked();
+    if (changed || forceSave || missionDirty) savePlayerStateLocked();
     prevDocked = docked;
     prevStationIdx = docked ? dockSnap.dockedIndex : -1;
 }
@@ -3134,6 +3300,10 @@ void renderThread(ANativeWindow* window) {
                                           {fwd[0], fwd[1], fwd[2]}, g_fireHeld.load());
                         for (const std::string& ev : g_npcWorld.events) {
                             LOGI("npc: %s", ev.c_str());
+                            if (ev.rfind("kill ", 0) == 0) {
+                                std::lock_guard<std::mutex> lock(g_tradeMutex);
+                                if (g_recentKills.size() < 32) g_recentKills.push_back(ev.substr(5));
+                            }
                         }
                         if (g_npcWorld.playerRespawnPending) {
                             for (int a = 0; a < 3; ++a) g_flight.pos[a] = g_homeSpawnPos[a];
@@ -3556,6 +3726,69 @@ Java_com_freelancer_android_MainActivity_nativeTrade(JNIEnv* env, jclass, jint i
         }
     }
     return env->NewStringUTF(message.c_str());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetMissionVersion(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    return g_missionVersion;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetMissionSummary(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::ostringstream ss;
+        ss << "JOB BOARD - Manhattan (Li01_08_base)\n";
+        const auto& m = g_playerState.mission;
+        if (m.active) {
+            ss << "ACTIVE: " << m.title << " [" << m.progress << "/" << m.targetCount
+               << "] reward $" << m.reward << "\n";
+            if (m.kind == fldata::mission::Courier) {
+                ss << "Objective: dock at " << m.targetBase << "\n";
+            } else {
+                ss << "Objective: destroy marked NPC TARGET:" << m.targetName
+                   << " in " << m.system << "\n";
+            }
+        } else if (g_missionBoardOpen) {
+            ss << "No active mission. Pick a contract below.\n";
+        } else {
+            ss << "Dock at Manhattan to view contracts.\n";
+        }
+        if (!g_missionNotice.empty()) ss << g_missionNotice << "\n";
+        text = ss.str();
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetMissionData(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::ostringstream ss;
+        if (g_playerState.mission.active && g_missionBoardOpen) {
+            ss << "0|Abandon active mission||0|ABANDON|1";
+        } else if (g_missionBoardOpen) {
+            for (size_t i = 0; i < g_missionOffers.size(); ++i) {
+                const auto& o = g_missionOffers[i];
+                if (i) ss << "\n";
+                ss << i << "|" << o.title << "|" << o.description << "|" << o.reward
+                   << "|ACCEPT|0";
+            }
+        }
+        text = ss.str();
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeMissionAction(JNIEnv*, jclass, jint action,
+                                                              jint index) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    g_pendingMissionAction = action;
+    g_pendingMissionOffer = index;
 }
 
 extern "C" JNIEXPORT jint JNICALL

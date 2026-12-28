@@ -71,6 +71,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private TextView baseInfoView;
     private TextView tradeSummary;
     private LinearLayout marketRows;
+    private TextView missionInfoView;
+    private LinearLayout missionRows;
+    private int missionVersion = -1;
     private int marketVersion = -1;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long lastPollMs;
@@ -343,9 +346,21 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             tradeSummary.setPadding(0, 16, 0, 16);
             basePanel.addView(tradeSummary);
             ScrollView marketScroll = new ScrollView(this);
+            LinearLayout scrollContent = new LinearLayout(this);
+            scrollContent.setOrientation(LinearLayout.VERTICAL);
+            missionInfoView = new TextView(this);
+            missionInfoView.setTextColor(Color.WHITE);
+            missionInfoView.setTypeface(Typeface.MONOSPACE);
+            missionInfoView.setTextSize(16f);
+            missionInfoView.setPadding(0, 8, 0, 8);
+            scrollContent.addView(missionInfoView);
+            missionRows = new LinearLayout(this);
+            missionRows.setOrientation(LinearLayout.VERTICAL);
+            scrollContent.addView(missionRows);
             marketRows = new LinearLayout(this);
             marketRows.setOrientation(LinearLayout.VERTICAL);
-            marketScroll.addView(marketRows);
+            scrollContent.addView(marketRows);
+            marketScroll.addView(scrollContent);
             basePanel.addView(marketScroll, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             Button launchButton = new Button(this);
@@ -747,7 +762,58 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private void refreshMissionUi() {
+        if (missionInfoView == null) return;
+        String summary = nativeGetMissionSummary();
+        if (summary != null && !summary.equals(missionInfoView.getText().toString())) {
+            missionInfoView.setText(summary);
+        }
+        int version = nativeGetMissionVersion();
+        if (version == missionVersion) return;
+        missionVersion = version;
+        missionRows.removeAllViews();
+        String data = nativeGetMissionData();
+        if (data == null || data.isEmpty()) return;
+        for (String line : data.split("\n")) {
+            String[] f = line.split("\\|", -1);
+            if (f.length < 4) continue;
+            int index;
+            try {
+                index = Integer.parseInt(f[0]);
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = new TextView(this);
+            label.setText(f[1] + "\n" + f[2] + "\nReward $" + f[3]);
+            label.setTextColor(Color.WHITE);
+            label.setTypeface(Typeface.MONOSPACE);
+            label.setTextSize(14f);
+            label.setPadding(0, 8, 8, 8);
+            row.addView(label, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            if (f.length > 4 && !f[4].isEmpty()) {
+                Button action = new Button(this);
+                action.setText(f[4]);
+                action.setTextSize(13f);
+                action.setTextColor(Color.WHITE);
+                action.setBackgroundColor(0xFF37474F);
+                final int actionCode = Integer.parseInt(f[5]);
+                final int rowIndex = index;
+                action.setOnClickListener(v -> {
+                    nativeMissionAction(actionCode, rowIndex);
+                    refreshTradeUi();
+                });
+                row.addView(action);
+            }
+            missionRows.addView(row);
+        }
+    }
+
     private void refreshTradeUi() {
+        refreshMissionUi();
         if (tradeSummary != null) {
             String summary = nativeGetTradeSummary();
             if (summary != null && !summary.equals(tradeSummary.getText().toString())) {
@@ -849,6 +915,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native float[] nativeGetTargetScreen();
     private static native void nativeSetImportRoot(String importRoot);
     private static native void nativeSetSavePath(String savePath);
+    private static native int nativeGetMissionVersion();
+    private static native String nativeGetMissionSummary();
+    private static native String nativeGetMissionData();
+    private static native void nativeMissionAction(int action, int index);
     private static native String nativeGetTradeSummary();
     private static native int nativeGetMarketVersion();
     private static native String nativeGetMarketData();

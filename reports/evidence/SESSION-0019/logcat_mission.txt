@@ -1,0 +1,186 @@
+12-29 12:25:40.969 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=1219 SHIELD=0 NPCs=3 kills=0
+12-29 12:25:40.969 27605 30243 I FLANDROID: MISSION: Bounty: rm_space_police01_li_D3-D4 | target=rm_space_police01_li_D3-D4 | progress=0/1 | marked NPC=TARGET:rm_space_police01_li_D3-D4 | reward=$2044
+12-29 12:25:41.064 27605 30243 I FLANDROID: npc: player hit hull=1195 shield=0
+12-29 12:25:41.214 27605 30243 I FLANDROID: npc: player hit hull=1174 shield=0
+12-29 12:25:41.480 27605 30243 I FLANDROID: npc: player hit hull=1149 shield=0
+12-29 12:25:41.628 27605 30243 I FLANDROID: npc: player hit hull=1129 shield=0
+12-29 12:25:42.046 27605 30243 I FLANDROID: npc: player hit hull=1108 shield=0
+12-29 12:25:42.480 27605 30243 I FLANDROID: npc: player hit hull=1088 shield=0
+12-29 12:25:42.898 27605 30243 I FLANDROID: npc: player hit hull=1068 shield=0
+12-29 12:25:42.967 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=192 tris=23700 | combat HULL=1068 SHIELD=0 NPCs=3 kills=0
+12-29 12:25:42.967 27605 30243 I FLANDROID: MISSION: Bounty: rm_space_police01_li_D3-D4 | target=rm_space_police01_li_D3-D4 | progress=0/1 | marked NPC=TARGET:rm_space_police01_li_D3-D4 | reward=$2044
+12-29 12:25:43.315 27605 30243 I FLANDROID: npc: player hit hull=1047 shield=0
+12-29 12:25:43.748 27605 30243 I FLANDROID: npc: player hit hull=1027 shield=0
+12-29 12:25:43.782 27605 30243 I FLANDROID: npc: player hit hull=1006 shield=0
+12-29 12:25:44.165 27605 30243 I FLANDROID: npc: player hit hull=986 shield=0
+12-29 12:25:44.214 27605 30243 I FLANDROID: npc: player hit hull=966 shield=0
+12-29 12:25:44.632 27605 30243 I FLANDROID: npc: player hit hull=945 shield=0
+12-29 12:25:44.632 27605 30243 I FLANDROID: npc: player hit hull=925 shield=0
+12-29 12:25:44.971 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=204 tris=24472 | combat HULL=925 SHIELD=0 NPCs=3 kills=0
+12-29 12:25:44.971 27605 30243 I FLANDROID: MISSION: Bounty: rm_space_police01_li_D3-D4 | target=rm_space_police01_li_D3-D4 | progress=0/1 | marked NPC=TARGET:rm_space_police01_li_D3-D4 | reward=$2044
+12-29 12:25:45.065 27605 30243 I FLANDROID: npc: player hit hull=904 shield=0
+12-29 12:25:45.482 27605 30243 I FLANDROID: npc: player hit hull=884 shield=0
+12-29 12:25:45.899 27605 30243 I FLANDROID: npc: player hit hull=864 shield=0
+12-29 12:25:46.333 27605 30243 I FLANDROID: npc: player hit hull=843 shield=0
+12-29 12:25:46.633 27605 30243 I FLANDROID: npc: kill TARGET:rm_space_police01_li_D3-D4
+12-29 12:25:46.633 27605 30243 I FLANDROID: mission: kill target=TARGET:rm_space_police01_li_D3-D4 progress=1/1
+12-29 12:25:46.633 27605 30243 I FLANDROID: mission: completed id=0 title="Bounty: rm_space_police01_li_D3-D4" payout=2044 credits=4044 via=combat
+12-29 12:25:46.749 27605 30243 I FLANDROID: npc: player hit hull=823 shield=0
+12-29 12:25:46.970 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=203 tris=24456 | combat HULL=823 SHIELD=0 NPCs=2 kills=1
+12-29 12:25:46.970 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:25:48.015 27605 30243 I FLANDROID: npc: player hit hull=798 shield=0
+12-29 12:25:48.450 27605 30243 I FLANDROID: npc: player hit hull=773 shield=0
+12-29 12:25:48.884 27605 30243 I FLANDROID: npc: player hit hull=748 shield=0
+12-29 12:25:48.972 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=198 tris=24376 | combat HULL=748 SHIELD=0 NPCs=2 kills=1
+12-29 12:25:48.972 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:25:49.166 27605 30243 I FLANDROID: npc: kill Patrol Bravo
+12-29 12:25:49.284 27605 30243 I FLANDROID: npc: player hit hull=723 shield=0
+12-29 12:25:49.718 27605 30243 I FLANDROID: npc: player hit hull=698 shield=0
+12-29 12:25:50.135 27605 30243 I FLANDROID: npc: player hit hull=673 shield=0
+12-29 12:25:50.551 27605 30243 I FLANDROID: npc: player hit hull=649 shield=0
+12-29 12:25:50.978 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=193 tris=23716 | combat HULL=649 SHIELD=0 NPCs=1 kills=2
+12-29 12:25:50.978 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:25:50.983 27605 30243 I FLANDROID: npc: player hit hull=624 shield=0
+12-29 12:25:51.416 27605 30243 I FLANDROID: npc: player hit hull=599 shield=0
+12-29 12:25:51.834 27605 30243 I FLANDROID: npc: player hit hull=574 shield=0
+12-29 12:25:52.250 27605 30243 I FLANDROID: npc: player hit hull=549 shield=0
+12-29 12:25:52.974 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=199 tris=24815 | combat HULL=549 SHIELD=0 NPCs=1 kills=2
+12-29 12:25:52.974 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:25:54.978 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=194 tris=24312 | combat HULL=549 SHIELD=0 NPCs=2 kills=2
+12-29 12:25:54.978 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:25:56.487 27605 30243 I FLANDROID: npc: player hit hull=530 shield=0
+12-29 12:25:56.920 27605 30243 I FLANDROID: npc: player hit hull=509 shield=0
+12-29 12:25:56.974 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=195 tris=24328 | combat HULL=509 SHIELD=0 NPCs=2 kills=2
+12-29 12:25:56.974 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:25:57.353 27605 30243 I FLANDROID: npc: player hit hull=489 shield=0
+12-29 12:25:57.772 27605 30243 I FLANDROID: npc: player hit hull=469 shield=0
+12-29 12:25:58.187 27605 30243 I FLANDROID: npc: player hit hull=448 shield=0
+12-29 12:25:58.619 27605 30243 I FLANDROID: npc: player hit hull=428 shield=0
+12-29 12:25:58.653 27605 30243 I FLANDROID: npc: player hit hull=403 shield=0
+12-29 12:25:58.653 27605 30243 I FLANDROID: npc: player hit hull=382 shield=0
+12-29 12:25:58.976 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=211 tris=25164 | combat HULL=382 SHIELD=0 NPCs=3 kills=2
+12-29 12:25:58.976 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:25:59.036 27605 30243 I FLANDROID: npc: player hit hull=362 shield=0
+12-29 12:25:59.070 27605 30243 I FLANDROID: npc: player hit hull=342 shield=0
+12-29 12:25:59.087 27605 30243 I FLANDROID: npc: player hit hull=317 shield=0
+12-29 12:25:59.454 27605 30243 I FLANDROID: npc: player hit hull=296 shield=0
+12-29 12:25:59.503 27605 30243 I FLANDROID: npc: player hit hull=276 shield=0
+12-29 12:25:59.503 27605 30243 I FLANDROID: npc: player hit hull=251 shield=0
+12-29 12:25:59.888 27605 30243 I FLANDROID: npc: player hit hull=231 shield=0
+12-29 12:25:59.921 27605 30243 I FLANDROID: npc: player hit hull=206 shield=0
+12-29 12:25:59.921 27605 30243 I FLANDROID: npc: player hit hull=185 shield=0
+12-29 12:26:00.304 27605 30243 I FLANDROID: npc: player hit hull=165 shield=0
+12-29 12:26:00.338 27605 30243 I FLANDROID: npc: player hit hull=145 shield=0
+12-29 12:26:00.353 27605 30243 I FLANDROID: npc: player hit hull=120 shield=0
+12-29 12:26:00.720 27605 30243 I FLANDROID: npc: player hit hull=99 shield=0
+12-29 12:26:00.771 27605 30243 I FLANDROID: npc: player hit hull=79 shield=0
+12-29 12:26:00.771 27605 30243 I FLANDROID: npc: player hit hull=54 shield=0
+12-29 12:26:00.981 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=208 tris=25116 | combat HULL=54 SHIELD=0 NPCs=3 kills=2
+12-29 12:26:00.981 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:01.138 27605 30243 I FLANDROID: npc: player hit hull=34 shield=0
+12-29 12:26:01.188 27605 30243 I FLANDROID: npc: player hit hull=9 shield=0
+12-29 12:26:01.188 27605 30243 I FLANDROID: npc: player hit hull=0 shield=0
+12-29 12:26:01.604 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=1104
+12-29 12:26:01.621 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=1079
+12-29 12:26:01.621 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=1058
+12-29 12:26:02.037 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=1033
+12-29 12:26:02.455 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=1008
+12-29 12:26:02.904 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=984
+12-29 12:26:02.975 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=199 tris=24815 | combat HULL=1800 SHIELD=984 NPCs=3 kills=2
+12-29 12:26:02.975 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:04.976 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=180 tris=23508 | combat HULL=1800 SHIELD=984 NPCs=3 kills=2
+12-29 12:26:04.976 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:06.978 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=1800 SHIELD=985 NPCs=3 kills=2
+12-29 12:26:06.978 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:07.107 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=964
+12-29 12:26:07.541 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=944
+12-29 12:26:07.973 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=924
+12-29 12:26:08.391 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=903
+12-29 12:26:08.775 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=883
+12-29 12:26:08.808 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=862
+12-29 12:26:08.979 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=182 tris=23540 | combat HULL=1800 SHIELD=862 NPCs=3 kills=2
+12-29 12:26:08.979 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:09.123 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=838
+12-29 12:26:09.207 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=817
+12-29 12:26:09.240 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=797
+12-29 12:26:09.543 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=772
+12-29 12:26:09.626 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=751
+12-29 12:26:09.659 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=731
+12-29 12:26:09.975 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=706
+12-29 12:26:10.043 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=686
+12-29 12:26:10.076 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=665
+12-29 12:26:10.390 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=640
+12-29 12:26:10.478 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=620
+12-29 12:26:10.524 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=600
+12-29 12:26:10.824 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=575
+12-29 12:26:10.907 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=554
+12-29 12:26:10.979 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=1800 SHIELD=554 NPCs=3 kills=2
+12-29 12:26:10.979 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:11.241 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=529
+12-29 12:26:11.326 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=509
+12-29 12:26:11.660 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=484
+12-29 12:26:11.742 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=464
+12-29 12:26:12.075 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=439
+12-29 12:26:12.159 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=418
+12-29 12:26:12.493 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=394
+12-29 12:26:12.576 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=373
+12-29 12:26:12.927 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=348
+12-29 12:26:12.979 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=1800 SHIELD=348 NPCs=3 kills=2
+12-29 12:26:12.979 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:13.009 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=328
+12-29 12:26:13.376 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=303
+12-29 12:26:13.425 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=283
+12-29 12:26:13.894 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=262
+12-29 12:26:14.982 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=213 tris=25619 | combat HULL=1800 SHIELD=262 NPCs=3 kills=2
+12-29 12:26:14.982 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:15.577 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=242
+12-29 12:26:16.012 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=221
+12-29 12:26:16.427 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=201
+12-29 12:26:16.863 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=181
+12-29 12:26:16.984 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=213 tris=25619 | combat HULL=1800 SHIELD=181 NPCs=3 kills=2
+12-29 12:26:16.984 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:17.277 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=160
+12-29 12:26:17.695 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=140
+12-29 12:26:18.130 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=119
+12-29 12:26:18.546 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=99
+12-29 12:26:18.982 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=228 tris=26439 | combat HULL=1800 SHIELD=99 NPCs=3 kills=2
+12-29 12:26:18.982 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:19.379 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=74
+12-29 12:26:19.814 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=49
+12-29 12:26:20.245 27605 30243 I FLANDROID: npc: player hit hull=1800 shield=24
+12-29 12:26:20.664 27605 30243 I FLANDROID: npc: player hit hull=1799 shield=0
+12-29 12:26:20.847 27605 30243 I FLANDROID: npc: player hit hull=1779 shield=0
+12-29 12:26:20.984 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=229 tris=26455 | combat HULL=1779 SHIELD=0 NPCs=3 kills=2
+12-29 12:26:20.984 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:21.080 27605 30243 I FLANDROID: npc: player hit hull=1754 shield=0
+12-29 12:26:21.279 27605 30243 I FLANDROID: npc: player hit hull=1734 shield=0
+12-29 12:26:21.512 27605 30243 I FLANDROID: npc: player hit hull=1709 shield=0
+12-29 12:26:21.695 27605 30243 I FLANDROID: npc: player hit hull=1688 shield=0
+12-29 12:26:21.930 27605 30243 I FLANDROID: npc: player hit hull=1663 shield=0
+12-29 12:26:22.113 27605 30243 I FLANDROID: npc: player hit hull=1643 shield=0
+12-29 12:26:22.346 27605 30243 I FLANDROID: npc: player hit hull=1618 shield=0
+12-29 12:26:22.546 27605 30243 I FLANDROID: npc: player hit hull=1598 shield=0
+12-29 12:26:22.780 27605 30243 I FLANDROID: npc: player hit hull=1573 shield=0
+12-29 12:26:22.963 27605 30243 I FLANDROID: npc: player hit hull=1552 shield=0
+12-29 12:26:22.983 27605 30243 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=227 tris=26423 | combat HULL=1552 SHIELD=0 NPCs=3 kills=2
+12-29 12:26:22.983 27605 30243 I FLANDROID:  || MISSION COMPLETE: Bounty: rm_space_police01_li_D3-D4 +$2044 (combat)
+12-29 12:26:23.197 27605 30243 I FLANDROID: npc: player hit hull=1528 shield=0
+12-29 12:26:23.381 27605 30243 I FLANDROID: npc: player hit hull=1507 shield=0
+12-29 12:26:23.815 27605 30243 I FLANDROID: npc: player hit hull=1487 shield=0
+12-29 12:26:23.897 27605 30243 I FLANDROID: npc: player hit hull=1466 shield=0
+12-29 12:26:24.233 27605 30243 I FLANDROID: npc: player hit hull=1446 shield=0
+12-29 12:26:24.331 27605 30243 I FLANDROID: npc: player hit hull=1426 shield=0
+12-29 12:26:29.574 31326 31361 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35860, -98, -25564) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 0 m | fps=60 draws=115 tris=15440 | combat HULL=1800 SHIELD=1124 NPCs=3 kills=0
+12-29 12:26:29.574 31326 31361 I FLANDROID: MISSION: none (job board at Manhattan)
+12-29 12:26:31.571 31326 31361 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35860, -98, -25564) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 0 m | fps=60 draws=115 tris=15440 | combat HULL=1800 SHIELD=1124 NPCs=3 kills=0
+12-29 12:26:31.571 31326 31361 I FLANDROID: MISSION: none (job board at Manhattan)
+12-29 12:26:33.573 31326 31361 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35860, -98, -25564) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 0 m | fps=60 draws=115 tris=15440 | combat HULL=1800 SHIELD=1124 NPCs=3 kills=0
+12-29 12:26:33.573 31326 31361 I FLANDROID: MISSION: none (job board at Manhattan)
+12-29 12:26:35.574 31326 31361 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35860, -98, -25564) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 0 m | fps=60 draws=115 tris=15440 | combat HULL=1800 SHIELD=1124 NPCs=3 kills=0
+12-29 12:26:35.574 31326 31361 I FLANDROID: MISSION: none (job board at Manhattan)
+12-29 12:26:37.571 31326 31361 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35860, -98, -25564) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 0 m | fps=60 draws=115 tris=15440 | combat HULL=1800 SHIELD=1124 NPCs=3 kills=0
+12-29 12:26:37.571 31326 31361 I FLANDROID: MISSION: none (job board at Manhattan)
+12-29 12:26:39.577 31326 31361 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35860, -98, -25564) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 0 m | fps=61 draws=115 tris=15440 | combat HULL=1800 SHIELD=1124 NPCs=3 kills=0
+12-29 12:26:39.577 31326 31361 I FLANDROID: MISSION: none (job board at Manhattan)
+12-29 12:26:41.574 31326 31361 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35860, -98, -25564) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 0 m | fps=60 draws=115 tris=15440 | combat HULL=1800 SHIELD=1124 NPCs=3 kills=0
+12-29 12:26:41.574 31326 31361 I FLANDROID: MISSION: none (job board at Manhattan)

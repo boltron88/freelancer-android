@@ -87,3 +87,28 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
   explosion placeholder for 0.8 s, respawns after 8 s at the route start;
   player death restores hull/shield and resets flight pose to the captured
   Li01 Manhattan-approach spawn pose.
+
+## TASK-0019 — job board + missions (2026-12-29)
+- `fldata/mission.h/.cpp` is pure mission state/offer logic with no
+  renderer/Android dependency. Offers are data-driven from read-only
+  retail `DATA/RANDOMMISSIONS/diff2money.ini` (Difficulty -> Money) and
+  `killablesolars.ini` (nickname + difficulty), selecting the lowest-
+  difficulty `rm_*fighter*` entries (fallback `rm_*`) and clamping offer
+  difficulty to 0.05..0.44 so early-ship payouts stay in the $1.8k-$5k
+  range; Courier destinations are dockable Li01 bases excluding the
+  board base. No retail files or strings are copied into the repo.
+- Honest simplification: the 3 offers per save serial are synthetic
+  Bounty/Strike/Courier contracts built from those tables (not the retail
+  vignetteparams/DataNode mission graph), and encounters reuse the
+  existing 3-NPC Li01 patrol fleet (no new spawn system). Mission targets
+  are distinguished by renaming `targetCount` NPCs to
+  `TARGET:<targetName>` plus an objective/marker line in the HUD.
+- Job board is available only when docked at Manhattan
+  (`Li01_08_base`); accept/abandon actions and kill/dock completions are
+  processed on the render thread under `g_tradeMutex`, save immediately,
+  and log `mission:` events to logcat.
+- Save format is now version 2 with 11 mission fields; version 1 saves
+  (11 fields, no mission) still parse and migrate to an inactive mission.
+  Unknown versions / corrupted checksums remain rejected.
+- Out of scope kept NOT-STARTED: campaign story missions, reputation and
+  faction effects, bar NPCs/rumours, multiplayer missions, other bases.
