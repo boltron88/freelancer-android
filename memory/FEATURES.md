@@ -24,7 +24,9 @@ commodities, factions, missions) with verified/total per category.
       (text + BINI INI parser VERIFIED TASK-0003/TASK-0004; UTF parser
        VERIFIED TASK-0005; CMP/3DB geometry extraction VERIFIED TASK-0006;
        MAT material + DDS/Targa texture decoding VERIFIED TASK-0007;
-       animated/palette textures, importer, VFS and render NOT-STARTED)
+       first real ship (`bw_fighter`) textured/lit/rotating in Vulkan
+       VERIFIED TASK-0008; animated/palette textures, importer, VFS,
+       touch controls and general ship animation NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
 
 ## Front end

@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0007 complete)
+Last updated: 2026-12-28 (TASK-0008 complete)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
@@ -12,7 +12,9 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0006 CMP/VMesh geometry extraction complete: `fldata::parseModel` decodes VMeshData/VMeshGroup vertices+indices+materials, VMeshRef bounds, MultiLevel/vmesh wire, Cmpnd part hierarchy and joint transforms; 1,853/1,853 retail `.cmp`/`.3db`/`.vms` files pass read-only validation (511 `.cmp`, 1,341 `.3db`, 1 `.vms`), 2,178 meshes, 2,848,114 vertices, 1,511,513 triangles, 0 failures; synthetic tests and arm64-v8a APK build pass; evidence in `reports/SESSION-0006.md`.
 - **VERIFIED** — TASK-0007 MAT materials + texture decoding complete: sources recorded before use in `THIRD_PARTY.md` (treewyrm/freelancer MATERIAL.md and TEXTURE.md, MIT; no code copied); `fldata::parseMaterialLibrary` and `fldata::parseTextureLibrary` decode material properties and DDS DXT1/3/5 + uncompressed masks, cubemaps, Targa 16/24/32-bit and 8-bit palette chains. Synthetic CTest 4/4 passed (`material_test` covers 23 types, 8 retail formats, malformed/truncated inputs). Read-only retail validation: 320/320 files ok (107 `.mat`, 104 `.txm`, 109 texture-less `.utf`), 1,014 materials / 1,006 textures / 5,972 mip levels / 53,625,115 decoded texture bytes, 0 failures; 5 Liberty sample ships fully resolved (327/327 groups); APK arm64-v8a build exit 0. Evidence in `reports/SESSION-0007.md`.
 - **VERIFIED** — GitHub Actions run `52207495536` on TASK-0007 commit `cb5640a`: `host-tests` passed (CMake configure/build/CTest 4/4) and `build` passed (debug APK + artifact upload).
-- **NOT-STARTED** — Animated texture playback / Palette 8-bit textures, importer, VFS, rendering.
+- **VERIFIED** — TASK-0008 first real ship on screen: `bw_fighter` (622 triangles, 15 draws, 9 materials, 6 DXT1 textures) renders textured/lit/slowly rotating with depth test, back-face culling, perspective camera, swapchain recreation and pause/resume on SM-S908E; on-screen overlay shows GPU/path/counts/FPS. Host CTest 4/4 and `./gradlew assembleDebug` exit 0. Device run, logcat counts and screenshot in `reports/SESSION-0008.md` / `reports/evidence/session-0008-ship.png`.
+- **VERIFIED** — TASK-0008 graceful failure: default retail-path launch without broad storage permission shows `Error: cannot open .../bw_fighter.cmp: Permission denied`; device testing used read-only retail copies pushed to app-private storage and explicit `--es model/--es materials` intent extras. No retail files modified.
+- **NOT-STARTED** — Animated texture playback / Palette 8-bit textures, importer, VFS, touch controls, general ship animation.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
 ## Verified
@@ -44,4 +46,4 @@ M0 — Environment, asset inventory, architecture decision.
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
-Architecture decision in `memory/DECISIONS.md` remains open; next data-layer items are MAT/texture parsing, importer/VFS and renderer integration; await next brief from reviewer.
+Await next brief from reviewer (TASK-0009 not started). Architecture decision in `memory/DECISIONS.md` remains open; importer/VFS and touch controls not started.

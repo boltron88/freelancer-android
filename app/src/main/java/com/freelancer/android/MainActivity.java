@@ -22,16 +22,33 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private SurfaceView surfaceView;
     private TextView overlay;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private long lastPollMs;
+    private long lastFrames;
+
+    private static final String RETAIL_DIR =
+            "/storage/emulated/0/Download/Program Files (x86)/Microsoft Games/Freelancer";
 
     private final Runnable statusPoll = new Runnable() {
         @Override
         public void run() {
             String info = nativeGetGpuInfo();
+            String scene = nativeGetSceneInfo();
             long frames = nativeGetFrameCount();
+            long now = android.os.SystemClock.uptimeMillis();
+            double fps = 0.0;
+            if (lastPollMs > 0 && now > lastPollMs) {
+                fps = (frames - lastFrames) * 1000.0 / (now - lastPollMs);
+            }
+            lastPollMs = now;
+            lastFrames = frames;
             if (info == null || info.isEmpty()) {
                 info = "Vulkan initializing...";
             }
-            overlay.setText(info + "\nframes: " + frames);
+            if (scene == null || scene.isEmpty()) {
+                scene = "Scene loading...";
+            }
+            overlay.setText(info + "\n" + scene + "\nframes: " + frames
+                    + String.format("  fps: %.1f", fps));
             handler.postDelayed(this, 500);
         }
     };
@@ -40,6 +57,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        String modelPath = getIntent().getStringExtra("model");
+        String materialPath = getIntent().getStringExtra("materials");
+        if (modelPath == null) {
+            modelPath = RETAIL_DIR + "/DATA/SHIPS/BORDER_WORLD/BW_FIGHTER/bw_fighter.cmp";
+        }
+        if (materialPath == null) {
+            materialPath = RETAIL_DIR + "/DATA/SHIPS/BORDER_WORLD/bw_ships.mat";
+        }
+        nativeSetAssetPaths(modelPath, materialPath);
 
         FrameLayout root = new FrameLayout(this);
         surfaceView = new SurfaceView(this);
@@ -96,5 +123,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSurfaceChanged(int width, int height);
     private static native void nativeSurfaceDestroyed();
     private static native String nativeGetGpuInfo();
+    private static native String nativeGetSceneInfo();
     private static native long nativeGetFrameCount();
+    private static native void nativeSetAssetPaths(String modelPath, String materialPath);
 }

@@ -5,16 +5,25 @@
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
 
+#include "fldata/geometry.h"
+#include "fldata/material.h"
+#include "ship_shaders.h"
+
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #define LOG_TAG "FLANDROID"
@@ -31,6 +40,10 @@ std::atomic<uint64_t> g_frameCount{0};
 std::thread g_thread;
 std::mutex g_infoMutex;
 std::string g_gpuInfo;
+std::string g_sceneInfo;
+std::mutex g_pathMutex;
+std::string g_modelPath;
+std::string g_materialPath;
 
 const char* vkResultName(VkResult r) {
     switch (r) {
@@ -72,12 +85,41 @@ void setGpuInfo(const std::string& info) {
     g_gpuInfo = info;
 }
 
+void setSceneInfo(const std::string& info) {
+    std::lock_guard<std::mutex> lock(g_infoMutex);
+    g_sceneInfo = info;
+}
+
 bool extensionSupported(const std::vector<VkExtensionProperties>& exts, const char* name) {
     for (const auto& e : exts) {
         if (std::strcmp(e.extensionName, name) == 0) return true;
     }
     return false;
 }
+
+struct Vertex {
+    float pos[3];
+    float normal[3];
+    float uv[2];
+};
+
+struct GpuTexture {
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkDescriptorSet descriptor = VK_NULL_HANDLE;
+};
+
+struct GpuMaterial {
+    float color[4] = {1, 1, 1, 1};
+    uint32_t texture = 0;
+};
+
+struct DrawCmd {
+    uint32_t firstIndex = 0;
+    uint32_t indexCount = 0;
+    uint32_t material = 0;
+};
 
 struct Renderer {
     VkInstance instance = VK_NULL_HANDLE;
@@ -88,18 +130,42 @@ struct Renderer {
     uint32_t queueFamily = 0;
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFormat format = VK_FORMAT_UNDEFINED;
+    VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{0, 0};
     VkRenderPass renderPass = VK_NULL_HANDLE;
+    VkImage depthImage = VK_NULL_HANDLE;
+    VkDeviceMemory depthMemory = VK_NULL_HANDLE;
+    VkImageView depthView = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkDescriptorSetLayout descriptorLayout = VK_NULL_HANDLE;
+    VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
     VkCommandPool commandPool = VK_NULL_HANDLE;
     VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
     VkSemaphore imageAvailable = VK_NULL_HANDLE;
     VkSemaphore renderFinished = VK_NULL_HANDLE;
     VkFence inFlight = VK_NULL_HANDLE;
+    uint32_t indexCount = 0;
     std::vector<VkImageView> imageViews;
     std::vector<VkFramebuffer> framebuffers;
+    std::vector<GpuTexture> textures;
+    std::vector<GpuMaterial> materials;
+    std::vector<DrawCmd> draws;
+    VkBuffer vertexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+    VkBuffer indexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory indexMemory = VK_NULL_HANDLE;
+    float center[3] = {0, 0, 0};
+    float radius = 1.0f;
+    bool modelLoaded = false;
 };
 
 void destroySwapchainResources(Renderer& r) {
+    if (r.pipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(r.device, r.pipeline, nullptr);
+        r.pipeline = VK_NULL_HANDLE;
+    }
     for (VkFramebuffer fb : r.framebuffers) {
         vkDestroyFramebuffer(r.device, fb, nullptr);
     }
@@ -108,6 +174,18 @@ void destroySwapchainResources(Renderer& r) {
         vkDestroyImageView(r.device, view, nullptr);
     }
     r.imageViews.clear();
+    if (r.depthView != VK_NULL_HANDLE) {
+        vkDestroyImageView(r.device, r.depthView, nullptr);
+        r.depthView = VK_NULL_HANDLE;
+    }
+    if (r.depthImage != VK_NULL_HANDLE) {
+        vkDestroyImage(r.device, r.depthImage, nullptr);
+        r.depthImage = VK_NULL_HANDLE;
+    }
+    if (r.depthMemory != VK_NULL_HANDLE) {
+        vkFreeMemory(r.device, r.depthMemory, nullptr);
+        r.depthMemory = VK_NULL_HANDLE;
+    }
     if (r.renderPass != VK_NULL_HANDLE) {
         vkDestroyRenderPass(r.device, r.renderPass, nullptr);
         r.renderPass = VK_NULL_HANDLE;
@@ -122,6 +200,20 @@ void destroyRenderer(Renderer& r) {
     if (r.device != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(r.device);
         destroySwapchainResources(r);
+        if (r.vertexBuffer != VK_NULL_HANDLE) vkDestroyBuffer(r.device, r.vertexBuffer, nullptr);
+        if (r.vertexMemory != VK_NULL_HANDLE) vkFreeMemory(r.device, r.vertexMemory, nullptr);
+        if (r.indexBuffer != VK_NULL_HANDLE) vkDestroyBuffer(r.device, r.indexBuffer, nullptr);
+        if (r.indexMemory != VK_NULL_HANDLE) vkFreeMemory(r.device, r.indexMemory, nullptr);
+        for (const GpuTexture& t : r.textures) {
+            if (t.view != VK_NULL_HANDLE) vkDestroyImageView(r.device, t.view, nullptr);
+            if (t.image != VK_NULL_HANDLE) vkDestroyImage(r.device, t.image, nullptr);
+            if (t.memory != VK_NULL_HANDLE) vkFreeMemory(r.device, t.memory, nullptr);
+        }
+        r.textures.clear();
+        if (r.sampler != VK_NULL_HANDLE) vkDestroySampler(r.device, r.sampler, nullptr);
+        if (r.descriptorPool != VK_NULL_HANDLE) vkDestroyDescriptorPool(r.device, r.descriptorPool, nullptr);
+        if (r.descriptorLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(r.device, r.descriptorLayout, nullptr);
+        if (r.pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(r.device, r.pipelineLayout, nullptr);
         if (r.inFlight != VK_NULL_HANDLE) vkDestroyFence(r.device, r.inFlight, nullptr);
         if (r.renderFinished != VK_NULL_HANDLE) vkDestroySemaphore(r.device, r.renderFinished, nullptr);
         if (r.imageAvailable != VK_NULL_HANDLE) vkDestroySemaphore(r.device, r.imageAvailable, nullptr);
@@ -284,6 +376,68 @@ const char* formatName(VkFormat f) {
     }
 }
 
+VkFormat chooseDepthFormat(VkPhysicalDevice pd) {
+    const VkFormat candidates[] = {
+        VK_FORMAT_D32_SFLOAT, VK_FORMAT_X8_D24_UNORM_PACK32,
+        VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM,
+    };
+    for (VkFormat f : candidates) {
+        VkFormatProperties props{};
+        vkGetPhysicalDeviceFormatProperties(pd, f, &props);
+        if (props.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) return f;
+    }
+    return VK_FORMAT_UNDEFINED;
+}
+
+uint32_t findMemoryType(const Renderer& r, uint32_t typeBits, VkMemoryPropertyFlags properties) {
+    VkPhysicalDeviceMemoryProperties mem{};
+    vkGetPhysicalDeviceMemoryProperties(r.physicalDevice, &mem);
+    for (uint32_t i = 0; i < mem.memoryTypeCount; ++i) {
+        if ((typeBits & (1u << i)) && (mem.memoryTypes[i].propertyFlags & properties) == properties) return i;
+    }
+    return UINT32_MAX;
+}
+
+bool createDepthTarget(Renderer& r) {
+    if (r.depthFormat == VK_FORMAT_UNDEFINED) r.depthFormat = chooseDepthFormat(r.physicalDevice);
+    if (r.depthFormat == VK_FORMAT_UNDEFINED) {
+        LOGE("No supported depth format");
+        setSceneInfo("Error: no supported depth format");
+        return false;
+    }
+    VkImageCreateInfo ii{};
+    ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = r.depthFormat;
+    ii.extent = {r.extent.width, r.extent.height, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (!vkOk(vkCreateImage(r.device, &ii, nullptr, &r.depthImage), "vkCreateImage(depth)")) return false;
+    VkMemoryRequirements req{};
+    vkGetImageMemoryRequirements(r.device, r.depthImage, &req);
+    VkMemoryAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = findMemoryType(r, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX ||
+        !vkOk(vkAllocateMemory(r.device, &ai, nullptr, &r.depthMemory), "vkAllocateMemory(depth)")) return false;
+    if (!vkOk(vkBindImageMemory(r.device, r.depthImage, r.depthMemory, 0), "vkBindImageMemory(depth)")) return false;
+    VkImageViewCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vi.image = r.depthImage;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = r.depthFormat;
+    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    vi.subresourceRange.levelCount = 1;
+    vi.subresourceRange.layerCount = 1;
+    return vkOk(vkCreateImageView(r.device, &vi, nullptr, &r.depthView), "vkCreateImageView(depth)");
+}
+
 bool createRenderPass(Renderer& r) {
     VkAttachmentDescription color{};
     color.format = r.format;
@@ -295,27 +449,43 @@ bool createRenderPass(Renderer& r) {
     color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     color.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
+    VkAttachmentDescription depth{};
+    depth.format = r.depthFormat;
+    depth.samples = VK_SAMPLE_COUNT_1_BIT;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    depth.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentDescription attachments[] = {color, depth};
+
     VkAttachmentReference colorRef{};
     colorRef.attachment = 0;
     colorRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference depthRef{};
+    depthRef.attachment = 1;
+    depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &colorRef;
+    subpass.pDepthStencilAttachment = &depthRef;
 
     VkSubpassDependency dep{};
     dep.srcSubpass = VK_SUBPASS_EXTERNAL;
     dep.dstSubpass = 0;
-    dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
     dep.srcAccessMask = 0;
-    dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
     VkRenderPassCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    ci.attachmentCount = 1;
-    ci.pAttachments = &color;
+    ci.attachmentCount = 2;
+    ci.pAttachments = attachments;
     ci.subpassCount = 1;
     ci.pSubpasses = &subpass;
     ci.dependencyCount = 1;
@@ -393,6 +563,7 @@ bool createSwapchain(Renderer& r) {
     res = vkGetSwapchainImagesKHR(r.device, r.swapchain, &imageCountActual, images.data());
     if (!vkOk(res, "vkGetSwapchainImagesKHR(list)")) return false;
 
+    if (!createDepthTarget(r)) return false;
     if (!createRenderPass(r)) return false;
 
     VkImageViewCreateInfo viewCi{};
@@ -424,8 +595,9 @@ bool createSwapchain(Renderer& r) {
     fbCi.layers = 1;
     r.framebuffers.resize(images.size(), VK_NULL_HANDLE);
     for (size_t i = 0; i < images.size(); ++i) {
-        fbCi.attachmentCount = 1;
-        fbCi.pAttachments = &r.imageViews[i];
+        VkImageView fbAttachments[2] = {r.imageViews[i], r.depthView};
+        fbCi.attachmentCount = 2;
+        fbCi.pAttachments = fbAttachments;
         res = vkCreateFramebuffer(r.device, &fbCi, nullptr, &r.framebuffers[i]);
         if (!vkOk(res, "vkCreateFramebuffer")) return false;
     }
@@ -436,10 +608,13 @@ bool createSwapchain(Renderer& r) {
     return true;
 }
 
+bool createGraphicsPipeline(Renderer& r);
+
 bool recreateSwapchain(Renderer& r) {
     vkDeviceWaitIdle(r.device);
     destroySwapchainResources(r);
-    return createSwapchain(r);
+    if (!createSwapchain(r)) return false;
+    return createGraphicsPipeline(r);
 }
 
 bool createCommandsAndSync(Renderer& r) {
@@ -471,22 +646,751 @@ bool createCommandsAndSync(Renderer& r) {
     return vkOk(res, "vkCreateFence");
 }
 
-void hsvToRgb(float h, float s, float v, float out[3]) {
-    float h6 = std::fmod(h * 6.0f, 6.0f);
-    if (h6 < 0.0f) h6 += 6.0f;
-    int i = static_cast<int>(h6);
-    float f = h6 - static_cast<float>(i);
-    float p = v * (1.0f - s);
-    float q = v * (1.0f - f * s);
-    float t = v * (1.0f - (1.0f - f) * s);
-    switch (i) {
-        case 0: out[0] = v; out[1] = t; out[2] = p; break;
-        case 1: out[0] = q; out[1] = v; out[2] = p; break;
-        case 2: out[0] = p; out[1] = v; out[2] = t; break;
-        case 3: out[0] = p; out[1] = q; out[2] = v; break;
-        case 4: out[0] = t; out[1] = p; out[2] = v; break;
-        default: out[0] = v; out[1] = p; out[2] = q; break;
+struct PushConstants {
+    float mvp[16];
+    float color[4];
+    float yaw;
+};
+
+std::string lowerAscii(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+void decodeDxtColor(uint16_t c, uint8_t out[3]) {
+    int r = (c >> 11) & 31;
+    int g = (c >> 5) & 63;
+    int b = c & 31;
+    out[0] = static_cast<uint8_t>((r << 3) | (r >> 2));
+    out[1] = static_cast<uint8_t>((g << 2) | (g >> 4));
+    out[2] = static_cast<uint8_t>((b << 3) | (b >> 2));
+}
+
+void decodeColorBlock(const uint8_t* p, bool dxt1, uint8_t block[4][4][4]) {
+    uint16_t c0 = static_cast<uint16_t>(p[0] | (p[1] << 8));
+    uint16_t c1 = static_cast<uint16_t>(p[2] | (p[3] << 8));
+    uint8_t colors[4][4] = {};
+    decodeDxtColor(c0, colors[0]);
+    decodeDxtColor(c1, colors[1]);
+    colors[0][3] = colors[1][3] = 255;
+    if (!dxt1 || c0 > c1) {
+        for (int i = 0; i < 3; ++i) {
+            colors[2][i] = static_cast<uint8_t>((2 * colors[0][i] + colors[1][i]) / 3);
+            colors[3][i] = static_cast<uint8_t>((colors[0][i] + 2 * colors[1][i]) / 3);
+        }
+        colors[2][3] = colors[3][3] = 255;
+    } else {
+        for (int i = 0; i < 3; ++i) colors[2][i] = static_cast<uint8_t>((colors[0][i] + colors[1][i]) / 2);
+        colors[2][3] = 255;
+        colors[3][3] = 0;
     }
+    uint32_t bits = static_cast<uint32_t>(p[4]) | (static_cast<uint32_t>(p[5]) << 8) |
+                    (static_cast<uint32_t>(p[6]) << 16) | (static_cast<uint32_t>(p[7]) << 24);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            int idx = (bits >> (2 * (y * 4 + x))) & 3;
+            for (int i = 0; i < 4; ++i) block[y][x][i] = colors[idx][i];
+        }
+    }
+}
+
+bool decodeTextureToRgba(const fldata::Texture& tex, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    if (tex.surfaces.empty() || tex.surfaces[0].mips.empty()) return false;
+    const fldata::TextureMip& mip = tex.surfaces[0].mips[0];
+    w = mip.width;
+    h = mip.height;
+    if (w == 0 || h == 0) return false;
+    rgba.assign(static_cast<size_t>(w) * h * 4, 255);
+    if (tex.format == fldata::TextureFormat::Rgb24_888) {
+        if (mip.pixels.size() < static_cast<size_t>(w) * h * 3) return false;
+        for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i) {
+            rgba[i * 4 + 0] = mip.pixels[i * 3 + 0];
+            rgba[i * 4 + 1] = mip.pixels[i * 3 + 1];
+            rgba[i * 4 + 2] = mip.pixels[i * 3 + 2];
+        }
+        return true;
+    }
+    if (tex.format == fldata::TextureFormat::Rgba32_8888) {
+        if (mip.pixels.size() < static_cast<size_t>(w) * h * 4) return false;
+        rgba = mip.pixels;
+        return true;
+    }
+    if (tex.format != fldata::TextureFormat::Dxt1 && tex.format != fldata::TextureFormat::Dxt3 &&
+        tex.format != fldata::TextureFormat::Dxt5) return false;
+    const size_t blockBytes = tex.format == fldata::TextureFormat::Dxt1 ? 8 : 16;
+    const size_t bw = (w + 3) / 4, bh = (h + 3) / 4;
+    if (mip.pixels.size() < bw * bh * blockBytes) return false;
+    const uint8_t* src = mip.pixels.data();
+    for (uint32_t by = 0; by < bh; ++by) {
+        for (uint32_t bx = 0; bx < bw; ++bx) {
+            const uint8_t* bp = src + (by * bw + bx) * blockBytes;
+            uint8_t block[4][4][4] = {};
+            if (tex.format == fldata::TextureFormat::Dxt1) {
+                decodeColorBlock(bp, true, block);
+            } else {
+                if (tex.format == fldata::TextureFormat::Dxt3) {
+                    decodeColorBlock(bp + 8, false, block);
+                    for (int y = 0; y < 4; ++y) {
+                        uint16_t a = static_cast<uint16_t>(bp[y * 2] | (bp[y * 2 + 1] << 8));
+                        for (int x = 0; x < 4; ++x) block[y][x][3] = static_cast<uint8_t>(((a >> (4 * x)) & 15) * 17);
+                    }
+                } else {
+                    decodeColorBlock(bp + 8, false, block);
+                    uint8_t al[8];
+                    for (int i = 0; i < 8; ++i) al[i] = bp[i];
+                    uint64_t bits = 0;
+                    for (int i = 0; i < 6; ++i) bits |= static_cast<uint64_t>(bp[2 + i]) << (8 * i);
+                    uint8_t table[8];
+                    table[0] = al[0];
+                    table[1] = al[1];
+                    if (al[0] > al[1]) {
+                        for (int i = 1; i < 7; ++i)
+                            table[i + 1] = static_cast<uint8_t>(((7 - i) * al[0] + i * al[1]) / 7);
+                    } else {
+                        for (int i = 1; i < 5; ++i)
+                            table[i + 1] = static_cast<uint8_t>(((5 - i) * al[0] + i * al[1]) / 5);
+                        table[6] = 0;
+                        table[7] = 255;
+                    }
+                    for (int y = 0; y < 4; ++y)
+                        for (int x = 0; x < 4; ++x)
+                            block[y][x][3] = table[(bits >> (3 * (y * 4 + x))) & 7];
+                }
+            }
+            for (int y = 0; y < 4 && by * 4 + y < h; ++y) {
+                for (int x = 0; x < 4 && bx * 4 + x < w; ++x) {
+                    size_t di = ((by * 4 + y) * w + bx * 4 + x) * 4;
+                    for (int i = 0; i < 4; ++i) rgba[di + i] = block[y][x][i];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool createDescriptorResources(Renderer& r) {
+    VkDescriptorSetLayoutBinding binding{};
+    binding.binding = 0;
+    binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    binding.descriptorCount = 1;
+    binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo dci{};
+    dci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    dci.bindingCount = 1;
+    dci.pBindings = &binding;
+    if (!vkOk(vkCreateDescriptorSetLayout(r.device, &dci, nullptr, &r.descriptorLayout),
+              "vkCreateDescriptorSetLayout")) return false;
+
+    VkPushConstantRange range{};
+    range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    range.offset = 0;
+    range.size = sizeof(PushConstants);
+    VkPipelineLayoutCreateInfo plci{};
+    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plci.setLayoutCount = 1;
+    plci.pSetLayouts = &r.descriptorLayout;
+    plci.pushConstantRangeCount = 1;
+    plci.pPushConstantRanges = &range;
+    if (!vkOk(vkCreatePipelineLayout(r.device, &plci, nullptr, &r.pipelineLayout), "vkCreatePipelineLayout"))
+        return false;
+
+    VkDescriptorPoolSize size{};
+    size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    size.descriptorCount = 64;
+    VkDescriptorPoolCreateInfo pci{};
+    pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    pci.maxSets = 64;
+    pci.poolSizeCount = 1;
+    pci.pPoolSizes = &size;
+    if (!vkOk(vkCreateDescriptorPool(r.device, &pci, nullptr, &r.descriptorPool), "vkCreateDescriptorPool"))
+        return false;
+
+    VkSamplerCreateInfo sci{};
+    sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sci.magFilter = VK_FILTER_LINEAR;
+    sci.minFilter = VK_FILTER_LINEAR;
+    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sci.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sci.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sci.maxLod = 0.0f;
+    return vkOk(vkCreateSampler(r.device, &sci, nullptr, &r.sampler), "vkCreateSampler");
+}
+
+VkShaderModule createShaderModule(Renderer& r, const uint32_t* code, size_t bytes) {
+    VkShaderModuleCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    ci.codeSize = bytes;
+    ci.pCode = code;
+    VkShaderModule mod = VK_NULL_HANDLE;
+    if (!vkOk(vkCreateShaderModule(r.device, &ci, nullptr, &mod), "vkCreateShaderModule")) return VK_NULL_HANDLE;
+    return mod;
+}
+
+bool createGraphicsPipeline(Renderer& r) {
+    VkShaderModule vs = createShaderModule(r, kShipVertSpv, sizeof(kShipVertSpv));
+    VkShaderModule fs = createShaderModule(r, kShipFragSpv, sizeof(kShipFragSpv));
+    if (!vs || !fs) {
+        if (vs) vkDestroyShaderModule(r.device, vs, nullptr);
+        if (fs) vkDestroyShaderModule(r.device, fs, nullptr);
+        return false;
+    }
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vs;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fs;
+    stages[1].pName = "main";
+
+    VkVertexInputBindingDescription bind{};
+    bind.binding = 0;
+    bind.stride = sizeof(Vertex);
+    bind.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription attrs[3]{};
+    attrs[0].location = 0;
+    attrs[0].binding = 0;
+    attrs[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attrs[0].offset = offsetof(Vertex, pos);
+    attrs[1].location = 1;
+    attrs[1].binding = 0;
+    attrs[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attrs[1].offset = offsetof(Vertex, normal);
+    attrs[2].location = 2;
+    attrs[2].binding = 0;
+    attrs[2].format = VK_FORMAT_R32G32_SFLOAT;
+    attrs[2].offset = offsetof(Vertex, uv);
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &bind;
+    vi.vertexAttributeDescriptionCount = 3;
+    vi.pVertexAttributeDescriptions = attrs;
+
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo vp{};
+    vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = VK_CULL_MODE_BACK_BIT;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rs.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_TRUE;
+    ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+
+    VkPipelineColorBlendAttachmentState cbAtt{};
+    cbAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cbAtt;
+
+    VkDynamicState dynStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = 2;
+    dyn.pDynamicStates = dynStates;
+
+    VkGraphicsPipelineCreateInfo pci{};
+    pci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pci.stageCount = 2;
+    pci.pStages = stages;
+    pci.pVertexInputState = &vi;
+    pci.pInputAssemblyState = &ia;
+    pci.pViewportState = &vp;
+    pci.pRasterizationState = &rs;
+    pci.pMultisampleState = &ms;
+    pci.pDepthStencilState = &ds;
+    pci.pColorBlendState = &cb;
+    pci.pDynamicState = &dyn;
+    pci.layout = r.pipelineLayout;
+    pci.renderPass = r.renderPass;
+    pci.subpass = 0;
+    VkResult res = vkCreateGraphicsPipelines(r.device, VK_NULL_HANDLE, 1, &pci, nullptr, &r.pipeline);
+    vkDestroyShaderModule(r.device, vs, nullptr);
+    vkDestroyShaderModule(r.device, fs, nullptr);
+    return vkOk(res, "vkCreateGraphicsPipelines");
+}
+
+bool uploadTexture(Renderer& r, const fldata::Texture& tex, GpuTexture& out) {
+    std::vector<uint8_t> rgba;
+    uint32_t w = 0, h = 0;
+    if (!decodeTextureToRgba(tex, rgba, w, h)) {
+        LOGE("Texture decode failed: %s format=%d", tex.name.c_str(), static_cast<int>(tex.format));
+        return false;
+    }
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMem = VK_NULL_HANDLE;
+    VkBufferCreateInfo bci{};
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = rgba.size();
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (!vkOk(vkCreateBuffer(r.device, &bci, nullptr, &staging), "vkCreateBuffer(tex staging)")) return false;
+    VkMemoryRequirements breq{};
+    vkGetBufferMemoryRequirements(r.device, staging, &breq);
+    VkMemoryAllocateInfo bai{};
+    bai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    bai.allocationSize = breq.size;
+    bai.memoryTypeIndex = findMemoryType(r, breq.memoryTypeBits,
+                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (bai.memoryTypeIndex == UINT32_MAX ||
+        !vkOk(vkAllocateMemory(r.device, &bai, nullptr, &stagingMem), "vkAllocateMemory(tex staging)")) return false;
+    if (!vkOk(vkBindBufferMemory(r.device, staging, stagingMem, 0), "vkBindBufferMemory(tex staging)")) return false;
+    void* mapped = nullptr;
+    if (!vkOk(vkMapMemory(r.device, stagingMem, 0, rgba.size(), 0, &mapped), "vkMapMemory(tex staging)")) return false;
+    std::memcpy(mapped, rgba.data(), rgba.size());
+    vkUnmapMemory(r.device, stagingMem);
+
+    VkImageCreateInfo ii{};
+    ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ii.extent = {w, h, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (!vkOk(vkCreateImage(r.device, &ii, nullptr, &out.image), "vkCreateImage(texture)")) return false;
+    VkMemoryRequirements ireq{};
+    vkGetImageMemoryRequirements(r.device, out.image, &ireq);
+    VkMemoryAllocateInfo iai{};
+    iai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    iai.allocationSize = ireq.size;
+    iai.memoryTypeIndex = findMemoryType(r, ireq.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (iai.memoryTypeIndex == UINT32_MAX ||
+        !vkOk(vkAllocateMemory(r.device, &iai, nullptr, &out.memory), "vkAllocateMemory(texture)")) return false;
+    if (!vkOk(vkBindImageMemory(r.device, out.image, out.memory, 0), "vkBindImageMemory(texture)")) return false;
+
+    VkCommandBuffer cb = VK_NULL_HANDLE;
+    VkCommandBufferAllocateInfo cai{};
+    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cai.commandPool = r.commandPool;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    vkAllocateCommandBuffers(r.device, &cai, &cb);
+    VkCommandBufferBeginInfo cbi{};
+    cbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    cbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cb, &cbi);
+    VkImageMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = out.image;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.layerCount = 1;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                         0, nullptr, 0, nullptr, 1, &barrier);
+    VkBufferImageCopy region{};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent = {w, h, 1};
+    vkCmdCopyBufferToImage(cb, staging, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                         0, nullptr, 0, nullptr, 1, &barrier);
+    vkEndCommandBuffer(cb);
+    VkSubmitInfo si{};
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
+    vkQueueSubmit(r.queue, 1, &si, VK_NULL_HANDLE);
+    vkQueueWaitIdle(r.queue);
+    vkFreeCommandBuffers(r.device, r.commandPool, 1, &cb);
+    vkDestroyBuffer(r.device, staging, nullptr);
+    vkFreeMemory(r.device, stagingMem, nullptr);
+
+    VkImageViewCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vi.image = out.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vi.subresourceRange.levelCount = 1;
+    vi.subresourceRange.layerCount = 1;
+    if (!vkOk(vkCreateImageView(r.device, &vi, nullptr, &out.view), "vkCreateImageView(texture)")) return false;
+
+    VkDescriptorSetAllocateInfo dai{};
+    dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dai.descriptorPool = r.descriptorPool;
+    dai.descriptorSetCount = 1;
+    dai.pSetLayouts = &r.descriptorLayout;
+    if (!vkOk(vkAllocateDescriptorSets(r.device, &dai, &out.descriptor), "vkAllocateDescriptorSets(texture)")) return false;
+    VkDescriptorImageInfo dii{};
+    dii.sampler = r.sampler;
+    dii.imageView = out.view;
+    dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = out.descriptor;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &dii;
+    vkUpdateDescriptorSets(r.device, 1, &write, 0, nullptr);
+    return true;
+}
+
+bool createHostBuffer(Renderer& r, VkBuffer& buf, VkDeviceMemory& mem, const void* data, size_t bytes,
+                      VkBufferUsageFlags usage) {
+    VkBufferCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    ci.size = bytes;
+    ci.usage = usage;
+    ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (!vkOk(vkCreateBuffer(r.device, &ci, nullptr, &buf), "vkCreateBuffer(mesh)")) return false;
+    VkMemoryRequirements req{};
+    vkGetBufferMemoryRequirements(r.device, buf, &req);
+    VkMemoryAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = findMemoryType(r, req.memoryTypeBits,
+                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX ||
+        !vkOk(vkAllocateMemory(r.device, &ai, nullptr, &mem), "vkAllocateMemory(mesh)")) return false;
+    if (!vkOk(vkBindBufferMemory(r.device, buf, mem, 0), "vkBindBufferMemory(mesh)")) return false;
+    void* mapped = nullptr;
+    if (!vkOk(vkMapMemory(r.device, mem, 0, bytes, 0, &mapped), "vkMapMemory(mesh)")) return false;
+    std::memcpy(mapped, data, bytes);
+    vkUnmapMemory(r.device, mem);
+    return true;
+}
+
+bool loadShip(Renderer& r, const std::string& modelPath, const std::string& materialPath) {
+    std::ifstream modelFile(modelPath, std::ios::binary);
+    if (!modelFile) {
+        std::string err = "Error: cannot open model " + modelPath + ": " + std::strerror(errno);
+        LOGE("%s", err.c_str());
+        setSceneInfo(err);
+        return false;
+    }
+    std::string modelBytes((std::istreambuf_iterator<char>(modelFile)), std::istreambuf_iterator<char>());
+    std::ifstream matFile(materialPath, std::ios::binary);
+    if (!matFile) {
+        std::string err = "Error: cannot open materials " + materialPath + ": " + std::strerror(errno);
+        LOGE("%s", err.c_str());
+        setSceneInfo(err);
+        return false;
+    }
+    std::string matBytes((std::istreambuf_iterator<char>(matFile)), std::istreambuf_iterator<char>());
+
+    try {
+        fldata::UtfDocument modelDoc = fldata::UtfDocument::parse(modelBytes);
+        fldata::UtfDocument matDoc = fldata::UtfDocument::parse(matBytes);
+        fldata::Model model = fldata::parseModel(modelDoc);
+        const fldata::UtfNode* matLibNode = fldata::findMaterialLibrary(matDoc);
+        const fldata::UtfNode* texLibNode = fldata::findTextureLibrary(matDoc);
+        if (!matLibNode) {
+            std::string err = "Error: no material library in " + materialPath;
+            LOGE("%s", err.c_str());
+            setSceneInfo(err);
+            return false;
+        }
+        fldata::MaterialLibrary matLib = fldata::parseMaterialLibrary(matDoc, *matLibNode);
+        fldata::TextureLibrary texLib;
+        if (texLibNode) texLib = fldata::parseTextureLibrary(matDoc, *texLibNode);
+
+        // White fallback texture slot 0 for untextured materials.
+        fldata::Texture white;
+        white.name = "__white";
+        white.format = fldata::TextureFormat::Rgba32_8888;
+        white.width = white.height = 1;
+        fldata::TextureMip wm;
+        wm.width = wm.height = 1;
+        wm.pixels = {255, 255, 255, 255};
+        fldata::TextureSurface ws;
+        ws.mips.push_back(wm);
+        white.surfaces.push_back(ws);
+        GpuTexture whiteGpu;
+        if (!uploadTexture(r, white, whiteGpu)) {
+            setSceneInfo("Error: white texture upload failed");
+            return false;
+        }
+        r.textures.push_back(whiteGpu);
+
+        std::unordered_map<std::string, size_t> texNameToSlot;
+        std::unordered_map<std::string, size_t> texIndexByName;
+        for (size_t i = 0; i < texLib.textures.size(); ++i) {
+            texIndexByName[lowerAscii(texLib.textures[i].name)] = i;
+        }
+        std::unordered_map<std::string, size_t> uploadedByName;
+        auto textureSlotFor = [&](const std::string& name) -> size_t {
+            std::string key = lowerAscii(name);
+            auto fit = uploadedByName.find(key);
+            if (fit != uploadedByName.end()) return fit->second;
+            auto it = texIndexByName.find(key);
+            if (it == texIndexByName.end()) {
+                LOGE("Texture not found in library: %s", name.c_str());
+                return 0;
+            }
+            GpuTexture gpu;
+            if (!uploadTexture(r, texLib.textures[it->second], gpu)) return 0;
+            size_t slot = r.textures.size();
+            r.textures.push_back(gpu);
+            uploadedByName[key] = slot;
+            return slot;
+        };
+
+        std::unordered_map<uint32_t, size_t> libMatByName;
+        for (size_t i = 0; i < matLib.materials.size(); ++i) {
+            libMatByName[fldata::resourceId(matLib.materials[i].name)] = i;
+        }
+        std::unordered_map<uint32_t, size_t> matSlotById;
+        auto materialSlotFor = [&](uint32_t materialId, const std::string& debugName) -> size_t {
+            auto found = matSlotById.find(materialId);
+            if (found != matSlotById.end()) return found->second;
+            GpuMaterial gm{};
+            gm.color[0] = gm.color[1] = gm.color[2] = gm.color[3] = 1.0f;
+            gm.texture = 0;
+            auto it = libMatByName.find(materialId);
+            if (it != libMatByName.end()) {
+                const fldata::Material& m = matLib.materials[it->second];
+                float r0 = m.diffuse.r, g0 = m.diffuse.g, b0 = m.diffuse.b;
+                bool tint = (r0 + g0 + b0) > 0.02f;
+                if (tint) {
+                    gm.color[0] = r0;
+                    gm.color[1] = g0;
+                    gm.color[2] = b0;
+                }
+                if (m.diffuseTexture.present) {
+                    gm.texture = textureSlotFor(m.diffuseTexture.name);
+                    if (!tint) gm.color[0] = gm.color[1] = gm.color[2] = 1.0f;
+                } else {
+                    gm.color[3] = 1.0f;
+                }
+            } else {
+                LOGE("Material unresolved: %s id=%u", debugName.c_str(), materialId);
+            }
+            size_t slot = r.materials.size();
+            r.materials.push_back(gm);
+            matSlotById[materialId] = slot;
+            return slot;
+        };
+
+        std::unordered_map<std::string, const fldata::Part*> partByObject;
+        std::unordered_map<std::string, const fldata::Part*> partByFile;
+        std::unordered_map<std::string, const fldata::Joint*> fixedJoint;
+        if (model.compound) {
+            for (const auto& p : model.compound->parts) {
+                if (!p.objectName.empty()) partByObject[lowerAscii(p.objectName)] = &p;
+                if (!p.fileName.empty()) partByFile[lowerAscii(p.fileName)] = &p;
+            }
+            for (const auto& j : model.compound->joints) {
+                fixedJoint[lowerAscii(j.childName)] = &j;
+            }
+        }
+        struct Xform {
+            float m[9];
+            float t[3];
+        };
+        auto identity = []() {
+            Xform x{};
+            x.m[0] = x.m[4] = x.m[8] = 1.0f;
+            return x;
+        };
+
+        std::vector<Vertex> allVertices;
+        std::vector<uint32_t> allIndices;
+        float bmin[3] = {1e30f, 1e30f, 1e30f};
+        float bmax[3] = {-1e30f, -1e30f, -1e30f};
+        size_t resolvedParts = 0;
+        for (const auto& frag : model.fragments) {
+            if (frag.name.empty() || frag.part.levels.empty()) continue;
+            const fldata::Part* part = nullptr;
+            std::string fragKey = lowerAscii(frag.name);
+            auto pfit = partByFile.find(fragKey);
+            if (pfit != partByFile.end()) part = pfit->second;
+            std::string objKey = part ? lowerAscii(part->objectName) : std::string();
+            const fldata::Joint* joint = nullptr;
+            if (!objKey.empty()) {
+                auto jit = fixedJoint.find(objKey);
+                if (jit != fixedJoint.end()) joint = jit->second;
+            }
+            Xform xf = identity();
+            if (joint) {
+                for (int i = 0; i < 9; ++i) xf.m[i] = joint->orientation[i];
+                xf.t[0] = joint->position.x;
+                xf.t[1] = joint->position.y;
+                xf.t[2] = joint->position.z;
+                ++resolvedParts;
+            }
+            const fldata::MeshRef& ref = frag.part.levels[0];
+            const fldata::Mesh* mesh = nullptr;
+            for (const auto& candidate : model.meshes) {
+                if (fldata::resourceId(candidate.name) == ref.meshId) {
+                    mesh = &candidate;
+                    break;
+                }
+            }
+            if (!mesh) {
+                LOGE("Mesh not found for fragment %s meshId=%u", frag.name.c_str(), ref.meshId);
+                continue;
+            }
+            for (const fldata::MeshDraw& draw : fldata::meshDraws(*mesh, ref)) {
+                if (mesh->primitive != 4) {
+                    LOGE("Unsupported primitive %u in %s", mesh->primitive, mesh->name.c_str());
+                    continue;
+                }
+                uint32_t first = static_cast<uint32_t>(allIndices.size());
+                for (uint16_t k = 0; k < draw.elementCount; ++k) {
+                    if (draw.indexStart + k >= mesh->indices.size()) break;
+                    uint32_t vi = draw.baseVertex + mesh->indices[draw.indexStart + k];
+                    if (vi >= mesh->vertices.size()) continue;
+                    const fldata::Vertex& src = mesh->vertices[vi];
+                    float p[3] = {src.position.x, src.position.y, src.position.z};
+                    float n[3] = {src.normal.x, src.normal.y, src.normal.z};
+                    float tp[3] = {
+                        xf.m[0] * p[0] + xf.m[1] * p[1] + xf.m[2] * p[2] + xf.t[0],
+                        xf.m[3] * p[0] + xf.m[4] * p[1] + xf.m[5] * p[2] + xf.t[1],
+                        xf.m[6] * p[0] + xf.m[7] * p[1] + xf.m[8] * p[2] + xf.t[2],
+                    };
+                    float tn[3] = {
+                        xf.m[0] * n[0] + xf.m[1] * n[1] + xf.m[2] * n[2],
+                        xf.m[3] * n[0] + xf.m[4] * n[1] + xf.m[5] * n[2],
+                        xf.m[6] * n[0] + xf.m[7] * n[1] + xf.m[8] * n[2],
+                    };
+                    float nl = std::sqrt(tn[0] * tn[0] + tn[1] * tn[1] + tn[2] * tn[2]);
+                    if (nl > 1e-6f) {
+                        tn[0] /= nl;
+                        tn[1] /= nl;
+                        tn[2] /= nl;
+                    }
+                    Vertex v{};
+                    v.pos[0] = tp[0]; v.pos[1] = tp[1]; v.pos[2] = tp[2];
+                    v.normal[0] = tn[0]; v.normal[1] = tn[1]; v.normal[2] = tn[2];
+                    v.uv[0] = src.uvCount > 0 ? src.uv[0].x : 0.0f;
+                    v.uv[1] = src.uvCount > 0 ? src.uv[0].y : 0.0f;
+                    allVertices.push_back(v);
+                    allIndices.push_back(static_cast<uint32_t>(allVertices.size() - 1));
+                    for (int a = 0; a < 3; ++a) {
+                        bmin[a] = std::min(bmin[a], tp[a]);
+                        bmax[a] = std::max(bmax[a], tp[a]);
+                    }
+                }
+                size_t matSlot = materialSlotFor(draw.materialId, draw.materialName);
+                DrawCmd cmd{};
+                cmd.firstIndex = first;
+                cmd.indexCount = static_cast<uint32_t>(allIndices.size()) - first;
+                cmd.material = static_cast<uint32_t>(matSlot);
+                if (cmd.indexCount > 0) r.draws.push_back(cmd);
+            }
+        }
+        if (allVertices.empty() || allIndices.empty()) {
+            std::string err = "Error: model contained no drawable geometry";
+            LOGE("%s", err.c_str());
+            setSceneInfo(err);
+            return false;
+        }
+        for (int a = 0; a < 3; ++a) r.center[a] = (bmin[a] + bmax[a]) * 0.5f;
+        float rad2 = 0.0f;
+        for (const Vertex& v : allVertices) {
+            float dx = v.pos[0] - r.center[0], dy = v.pos[1] - r.center[1], dz = v.pos[2] - r.center[2];
+            rad2 = std::max(rad2, dx * dx + dy * dy + dz * dz);
+        }
+        r.radius = std::max(0.01f, std::sqrt(rad2));
+        if (!createHostBuffer(r, r.vertexBuffer, r.vertexMemory, allVertices.data(),
+                              allVertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) {
+            setSceneInfo("Error: vertex buffer creation failed");
+            return false;
+        }
+        if (!createHostBuffer(r, r.indexBuffer, r.indexMemory, allIndices.data(),
+                              allIndices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) {
+            setSceneInfo("Error: index buffer creation failed");
+            return false;
+        }
+        r.indexCount = static_cast<uint32_t>(allIndices.size());
+        r.modelLoaded = true;
+        char info[512];
+        std::snprintf(info, sizeof(info),
+                      "Ship loaded: %s | parts=%zu joints=%zu | tris=%u draws=%zu mats=%zu tex=%zu | fmt=%s %ux%u",
+                      modelPath.substr(modelPath.find_last_of('/') + 1).c_str(),
+                      model.compound ? model.compound->parts.size() : 0,
+                      model.compound ? model.compound->joints.size() : 0,
+                      r.indexCount / 3, r.draws.size(), r.materials.size(),
+                      r.textures.size(), fldata::textureFormatName(texLib.textures.empty() ? fldata::TextureFormat::Dxt1 : texLib.textures[0].format),
+                      r.extent.width, r.extent.height);
+        std::string scene = info;
+        LOGI("%s", scene.c_str());
+        LOGI("Loaded %zu joint transforms, %zu library materials, %zu library textures",
+             resolvedParts, matLib.materials.size(), texLib.textures.size());
+        setSceneInfo(scene + "\npath: " + modelPath);
+        return true;
+    } catch (const std::exception& e) {
+        std::string err = std::string("Error: parse failed: ") + e.what();
+        LOGE("%s", err.c_str());
+        setSceneInfo(err);
+        return false;
+    }
+}
+
+void mat4Identity(float m[16]) {
+    std::fill(m, m + 16, 0.0f);
+    m[0] = m[5] = m[10] = m[15] = 1.0f;
+}
+
+void mat4Perspective(float m[16], float fovy, float aspect, float nearZ, float farZ) {
+    std::fill(m, m + 16, 0.0f);
+    float f = 1.0f / std::tan(fovy * 0.5f);
+    m[0] = f / aspect;
+    m[5] = f;
+    m[10] = farZ / (nearZ - farZ);
+    m[11] = -1.0f;
+    m[14] = nearZ * farZ / (nearZ - farZ);
+}
+
+void mat4LookAt(float m[16], const float eye[3], const float target[3], const float up[3]) {
+    float f[3] = {target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]};
+    float fl = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (fl > 1e-6f) { f[0] /= fl; f[1] /= fl; f[2] /= fl; }
+    float s[3] = {f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]};
+    float sl = std::sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    if (sl > 1e-6f) { s[0] /= sl; s[1] /= sl; s[2] /= sl; }
+    float u[3] = {s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]};
+    m[0] = s[0]; m[4] = s[1]; m[8] = s[2]; m[12] = -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]);
+    m[1] = u[0]; m[5] = u[1]; m[9] = u[2]; m[13] = -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]);
+    m[2] = -f[0]; m[6] = -f[1]; m[10] = -f[2]; m[14] = (f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2]);
+    m[3] = 0; m[7] = 0; m[11] = 0; m[15] = 1;
+}
+
+void mat4Mul(float out[16], const float a[16], const float b[16]) {
+    float tmp[16];
+    for (int c = 0; c < 4; ++c) {
+        for (int r = 0; r < 4; ++r) {
+            float v = 0;
+            for (int k = 0; k < 4; ++k) v += a[k * 4 + r] * b[c * 4 + k];
+            tmp[c * 4 + r] = v;
+        }
+    }
+    std::memcpy(out, tmp, sizeof(tmp));
 }
 
 bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_point start) {
@@ -508,9 +1412,13 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
     if (!vkOk(vkBeginCommandBuffer(r.commandBuffer, &begin), "vkBeginCommandBuffer")) return false;
 
     double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    float hue = static_cast<float>(std::fmod(t * 0.25, 1.0));
-    VkClearValue clear{};
-    hsvToRgb(hue, 1.0f, 1.0f, clear.color.float32);
+    VkClearValue clears[2]{};
+    clears[0].color.float32[0] = 0.02f;
+    clears[0].color.float32[1] = 0.04f;
+    clears[0].color.float32[2] = 0.08f;
+    clears[0].color.float32[3] = 1.0f;
+    clears[1].depthStencil.depth = 1.0f;
+    clears[1].depthStencil.stencil = 0;
 
     VkRenderPassBeginInfo rp{};
     rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -518,9 +1426,68 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
     rp.framebuffer = r.framebuffers[imageIndex];
     rp.renderArea.offset = {0, 0};
     rp.renderArea.extent = r.extent;
-    rp.clearValueCount = 1;
-    rp.pClearValues = &clear;
+    rp.clearValueCount = 2;
+    rp.pClearValues = clears;
     vkCmdBeginRenderPass(r.commandBuffer, &rp, VK_SUBPASS_CONTENTS_INLINE);
+
+    if (r.modelLoaded && r.pipeline != VK_NULL_HANDLE && !r.draws.empty()) {
+        VkViewport vp{};
+        vp.x = 0.0f;
+        vp.y = 0.0f;
+        vp.width = static_cast<float>(r.extent.width);
+        vp.height = static_cast<float>(r.extent.height);
+        vp.minDepth = 0.0f;
+        vp.maxDepth = 1.0f;
+        VkRect2D sc{{0, 0}, r.extent};
+        vkCmdSetViewport(r.commandBuffer, 0, 1, &vp);
+        vkCmdSetScissor(r.commandBuffer, 0, 1, &sc);
+        vkCmdBindPipeline(r.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, r.pipeline);
+
+        float aspect = static_cast<float>(r.extent.width) / static_cast<float>(r.extent.height);
+        float proj[16], view[16], vpMat[16], model[16], mvp[16];
+        float tanHalfY = std::tan(0.45f);
+        float halfMin = std::min(0.45f, std::atan(tanHalfY * aspect));
+        float dist = r.radius / std::max(0.05f, std::sin(halfMin)) * 1.08f;
+        float eye[3] = {r.center[0], r.center[1] + r.radius * 0.18f,
+                        r.center[2] - dist};
+        mat4Perspective(proj, 0.9f, aspect, std::max(0.01f, r.radius * 0.05f), r.radius * 20.0f);
+        const float up[3] = {0.0f, 1.0f, 0.0f};
+        mat4LookAt(view, eye, r.center, up);
+        mat4Mul(vpMat, proj, view);
+
+        float yaw = static_cast<float>(t * 0.5);
+        float c = std::cos(yaw), s = std::sin(yaw);
+        mat4Identity(model);
+        model[0] = c; model[2] = -s;
+        model[8] = s; model[10] = c;
+        model[12] = r.center[0] - (c * r.center[0] + s * r.center[2]);
+        model[14] = r.center[2] - (-s * r.center[0] + c * r.center[2]);
+        mat4Mul(mvp, vpMat, model);
+
+        VkDeviceSize zero = 0;
+        vkCmdBindVertexBuffers(r.commandBuffer, 0, 1, &r.vertexBuffer, &zero);
+        vkCmdBindIndexBuffer(r.commandBuffer, r.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        uint32_t boundMaterial = UINT32_MAX;
+        for (const DrawCmd& d : r.draws) {
+            if (d.material >= r.materials.size()) continue;
+            const GpuMaterial& m = r.materials[d.material];
+            if (d.material != boundMaterial) {
+                vkCmdBindDescriptorSets(r.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                        r.pipelineLayout, 0, 1, &r.textures[m.texture].descriptor,
+                                        0, nullptr);
+                boundMaterial = d.material;
+            }
+            PushConstants pc{};
+            std::memcpy(pc.mvp, mvp, sizeof(pc.mvp));
+            std::memcpy(pc.color, m.color, sizeof(pc.color));
+            pc.yaw = yaw;
+            vkCmdPushConstants(r.commandBuffer, r.pipelineLayout,
+                               VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                               0, sizeof(pc), &pc);
+            vkCmdDrawIndexed(r.commandBuffer, d.indexCount, 1, d.firstIndex, 0, 0);
+        }
+    }
+
     vkCmdEndRenderPass(r.commandBuffer);
     if (!vkOk(vkEndCommandBuffer(r.commandBuffer), "vkEndCommandBuffer")) return false;
 
@@ -557,9 +1524,14 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
 
     g_frameCount.fetch_add(1);
     ++frame;
+    if (frame == 1) {
+        LOGI("FIRST FRAME presented: extent %ux%u draws=%zu indices=%u textures=%zu modelLoaded=%d",
+             r.extent.width, r.extent.height, r.draws.size(), r.indexCount,
+             r.textures.size(), r.modelLoaded ? 1 : 0);
+    }
     if (frame == 1 || frame % 120 == 0) {
-        LOGI("Presented frame %llu (extent %ux%u, hue %.3f)",
-             static_cast<unsigned long long>(frame), r.extent.width, r.extent.height, hue);
+        LOGI("Presented frame %llu (extent %ux%u)",
+             static_cast<unsigned long long>(frame), r.extent.width, r.extent.height);
     }
     return true;
 }
@@ -630,6 +1602,17 @@ void renderThread(ANativeWindow* window) {
 
     if (!createSwapchain(r)) goto cleanup;
     if (!createCommandsAndSync(r)) goto cleanup;
+    if (!createDescriptorResources(r)) goto cleanup;
+    if (!createGraphicsPipeline(r)) goto cleanup;
+    {
+        std::string modelPath, materialPath;
+        {
+            std::lock_guard<std::mutex> lock(g_pathMutex);
+            modelPath = g_modelPath;
+            materialPath = g_materialPath;
+        }
+        loadShip(r, modelPath, materialPath);
+    }
 
     {
         uint64_t frame = 0;
@@ -704,3 +1687,28 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_com_freelancer_android_MainActivity_nativeGetFrameCount(JNIEnv*, jclass) {
     return static_cast<jlong>(g_frameCount.load());
 }
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetSceneInfo(JNIEnv* env, jclass) {
+    std::string info;
+    {
+        std::lock_guard<std::mutex> lock(g_infoMutex);
+        info = g_sceneInfo;
+    }
+    return env->NewStringUTF(info.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetAssetPaths(
+    JNIEnv* env, jclass, jstring modelPath, jstring materialPath) {
+    const char* modelChars = modelPath ? env->GetStringUTFChars(modelPath, nullptr) : nullptr;
+    const char* materialChars = materialPath ? env->GetStringUTFChars(materialPath, nullptr) : nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_pathMutex);
+        g_modelPath = modelChars ? modelChars : "";
+        g_materialPath = materialChars ? materialChars : "";
+    }
+    if (modelChars) env->ReleaseStringUTFChars(modelPath, modelChars);
+    if (materialChars) env->ReleaseStringUTFChars(materialPath, materialChars);
+}
+
