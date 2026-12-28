@@ -119,4 +119,6 @@ Device: SM-S908E (Adreno 730), debug APK arm64-v8a installed over ADB loopback.
 - `memory/STATUS.md`, `memory/FEATURES.md`, `memory/DECISIONS.md`
 
 ## GitHub Actions
-- **PENDING** — Final commit run to be recorded after push.
+- **VERIFIED** — Run `52392846239` on commit `78307f0` (`TASK-0017: Li01
+  NPC patrols, ship weapons, combat HUD`): `host-tests` passed (CTest
+  11/11) and `build` passed (debug APK + artifact upload).
