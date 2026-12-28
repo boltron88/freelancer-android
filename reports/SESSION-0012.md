@@ -67,5 +67,7 @@ flight math, in-flight screenshots, no regression of lifecycle/orientation.
   session; their code path was not touched. Orientation config (`sensorLandscape`,
   configChanges) unchanged.
 
-## GitHub Actions — VERIFIED after push
-- Filled in after workflow completion (see commit / workflow run status).
+## GitHub Actions — VERIFIED
+- Commit `38fd25a`: run `52233255500` completed **success**
+  (`host-tests: success`, `build: success`). Report-only follow-up commit
+  re-runs the same workflow.
