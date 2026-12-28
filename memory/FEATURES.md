@@ -80,9 +80,12 @@ commodities, factions, missions) with verified/total per category.
       jump gates/holes, autopilot, formation, docking, landing,
       nav maps, waypoints, scanning, tractor, loot, jettison
       (TASK-0014: touch flight + targeting + dock request/base stub/launch
-       vertical slice VERIFIED; full docking path animation, formations,
-       autopilot, landing, trade lanes, jump gates/holes, nav maps,
-       waypoints, scanning, tractor, loot, jettison NOT-STARTED)
+       vertical slice VERIFIED; TASK-0015: jump gate/hole goto data, range
+       guard, fade transition, scene unload/reload with AssetStore cache,
+       arrival at exit gate, return jump Li01<->Li02, load-failure return
+       VERIFIED; full docking path animation, formations, autopilot,
+       landing, trade lanes, other jump gates/holes, nav maps, waypoints,
+       scanning, tractor, loot, jettison NOT-STARTED)
 
 ## Combat & damage
 - [ ] Guns/turrets, missiles, torpedoes, mines, countermeasures,

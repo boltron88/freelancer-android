@@ -19,6 +19,14 @@ struct SystemObject {
     int idsName = 0;
     // Dockable = archetype type STATION with a berth/moor docking_sphere.
     bool dockable = false;
+    // Jump devices: archetype type JUMP_GATE/JUMP_HOLE plus [Object] goto line.
+    bool isJumpGate = false;
+    bool isJumpHole = false;
+    std::string gotoSystem;
+    std::string gotoObject;
+    std::string gotoEffect;
+    bool isJump() const { return isJumpGate || isJumpHole; }
+    bool canJump() const { return isJump() && !gotoSystem.empty(); }
     float pos[3] = {0.0f, 0.0f, 0.0f};
     float rotate[3] = {0.0f, 0.0f, 0.0f};
     bool hasRotate = false;

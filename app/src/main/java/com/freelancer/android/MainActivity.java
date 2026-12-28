@@ -70,6 +70,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private long lastPollMs;
     private long lastFrames;
     private boolean renderActive;
+    private boolean targetJumpable;
     private volatile boolean importing;
     private volatile boolean cancelRequested;
     private Uri treeUri;
@@ -112,8 +113,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     }
                 }
             }
-            if (targetButton != null) targetButton.setEnabled(phase == 0);
-            if (dockButton != null) dockButton.setEnabled(phase == 0);
+            boolean jumpTarget = target != null && target.contains("Jumpable: YES");
+            targetJumpable = jumpTarget;
+            boolean jumpReady = jumpTarget && target.contains("inJumpRange=YES");
+            boolean jumping = target != null && target.startsWith("Jumping ");
+            if (targetButton != null) targetButton.setEnabled(phase == 0 && !jumping);
+            if (dockButton != null) {
+                dockButton.setText(jumpTarget ? "JUMP" : "DOCK");
+                dockButton.setEnabled(phase == 0 && !jumping && (!jumpTarget || jumpReady));
+            }
             overlay.setText(info + "\n" + scene + "\n"
                     + (flight == null ? "" : flight + "\n")
                     + (target == null ? "" : target + "\n")
@@ -174,6 +182,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
         String extraModel = getIntent().getStringExtra("model");
         String extraMaterial = getIntent().getStringExtra("materials");
+        if (getIntent().getBooleanExtra("devNearGate", false)) nativeSetDevNearGate();
         File importedDir = new File(getFilesDir(), "imported");
         boolean hasImport = new File(importedDir, "DATA/initialworld.ini").isFile();
         boolean devOverride = extraModel != null && extraMaterial != null;
@@ -239,7 +248,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             targetButton.setOnClickListener(v -> nativeCycleTarget());
             dockButton = new Button(this);
             dockButton.setText("DOCK");
-            dockButton.setOnClickListener(v -> nativeRequestDock());
+            dockButton.setOnClickListener(v -> {
+                if (targetJumpable) nativeRequestJump();
+                else nativeRequestDock();
+            });
             actionBar.addView(targetButton);
             actionBar.addView(dockButton);
             FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(
@@ -668,6 +680,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native String nativeGetFlightInfo();
     private static native void nativeCycleTarget();
     private static native void nativeRequestDock();
+    private static native void nativeRequestJump();
+    private static native void nativeSetDevNearGate();
     private static native void nativeRequestLaunch();
     private static native String nativeGetTargetInfo();
     private static native String nativeGetBaseInfo();

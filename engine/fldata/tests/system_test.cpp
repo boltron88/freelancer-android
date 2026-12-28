@@ -46,7 +46,17 @@ int main() {
         "[Object]\n"
         "nickname = badmodel\n"
         "pos = 0, 0, 0\n"
-        "Archetype = bad_model_a\n");
+        "Archetype = bad_model_a\n"
+        "[Object]\n"
+        "nickname = gate_to_other\n"
+        "pos = 100, 0, 200\n"
+        "Archetype = gate_a\n"
+        "goto = Other, Other_exit, gate_tunnel\n"
+        "[Object]\n"
+        "nickname = hole_to_other\n"
+        "pos = -100, 0, -200\n"
+        "Archetype = hole_a\n"
+        "goto = Other, Other_hole_exit\n");
     writeFile(root / "DATA/SOLAR/solararch.ini",
         "[Solar]\n"
         "nickname = station_a\n"
@@ -56,7 +66,17 @@ int main() {
         "solar_radius = 600\n"
         "[Solar]\n"
         "nickname = bad_model_a\n"
-        "DA_archetype = solar\\does_not_exist.cmp\n");
+        "DA_archetype = solar\\does_not_exist.cmp\n"
+        "[Solar]\n"
+        "nickname = gate_a\n"
+        "type = JUMP_GATE\n"
+        "DA_archetype = solar\\station.cmp\n"
+        "material_library = solar\\station.mat\n"
+        "solar_radius = 600\n"
+        "[Solar]\n"
+        "nickname = hole_a\n"
+        "type = JUMP_HOLE\n"
+        "DA_archetype = solar\\station.cmp\n");
     writeFile(root / "DATA/SHIPS/shiparch.ini",
         "[Ship]\n"
         "nickname = ship_a\n"
@@ -76,9 +96,9 @@ int main() {
 
     fldata::SystemDefinition def;
     assert(fldata::loadSystem(vfs, "Li01", def, &err));
-    assert(def.totalObjectSections == 4);
-    assert(def.resolvedObjects == 2);
-    assert(def.objects.size() == 4);
+    assert(def.totalObjectSections == 6);
+    assert(def.resolvedObjects == 4);
+    assert(def.objects.size() == 6);
     assert(def.objects[0].resolved);
     assert(def.objects[0].nickname == "st1");
     assert(def.objects[0].archetypeType == "STATION");
@@ -97,6 +117,16 @@ int main() {
     assert(def.failures.size() == 2);
     assert(def.failures[0].find("ghost") != std::string::npos);
     assert(def.failures[1].find("badmodel") != std::string::npos);
+    const auto& gate = def.objects[4];
+    assert(gate.resolved && gate.isJumpGate && !gate.isJumpHole && gate.canJump());
+    assert(gate.gotoSystem == "Other");
+    assert(gate.gotoObject == "Other_exit");
+    assert(gate.gotoEffect == "gate_tunnel");
+    const auto& hole = def.objects[5];
+    assert(hole.resolved && !hole.isJumpGate && hole.isJumpHole && hole.canJump());
+    assert(hole.gotoSystem == "Other");
+    assert(hole.gotoObject == "Other_hole_exit");
+    assert(hole.gotoEffect.empty());
 
     float m[16], r3[9];
     fldata::objectModelMatrix(def.objects[0], m, r3);

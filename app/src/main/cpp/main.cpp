@@ -9,6 +9,7 @@
 #include "fldata/flight.h"
 #include "fldata/geometry.h"
 #include "fldata/ini.h"
+#include "fldata/jump.h"
 #include "fldata/material.h"
 #include "fldata/system.h"
 #include "fldata/vfs.h"
@@ -24,6 +25,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -57,6 +59,17 @@ int g_targetIndex = -1;
 std::atomic<bool> g_cmdTarget{false};
 std::atomic<bool> g_cmdDock{false};
 std::atomic<bool> g_cmdLaunch{false};
+std::atomic<bool> g_cmdJump{false};
+// Jump sequence state, owned by the render thread.
+fldata::jump::State g_jump;
+float g_jumpStartPos[3] = {0, 0, 0};
+std::string g_jumpOriginSystem;
+float g_jumpOriginYaw = 0.0f;
+float g_jumpOriginPitch = 0.0f;
+float g_jumpFade = 0.0f;  // 0..1 flash/tunnel overlay driven in renderFrame
+float g_jumpArrivalFade = 0.0f;
+int g_jumpCount = 0;
+std::atomic<bool> g_devNearGate{false};
 std::string g_targetInfo;
 std::string g_baseInfo;
 float g_targetScreen[5] = {0, 0, 0, 0, 0};
@@ -69,6 +82,8 @@ std::string g_flightInfo;
 constexpr float kNearPlane = 5.0f;
 constexpr float kFarPlane = 300000.0f;
 constexpr int kStarCount = 900;
+
+inline bool jumpActive() { return g_jump.phase == fldata::jump::Phase::Approach; }
 
 const char* vkResultName(VkResult r) {
     switch (r) {
@@ -163,8 +178,14 @@ struct SystemObjectInfo {
     std::string base;
     int idsName = 0;
     bool dockable = false;
+    bool isJumpGate = false;
+    bool isJumpHole = false;
+    std::string gotoSystem;
+    std::string gotoObject;
+    std::string gotoEffect;
     float pos[3] = {0, 0, 0};
     float radius = 1.0f;
+    float solarRadius = 0.0f;
 };
 
 struct Renderer {
@@ -215,6 +236,7 @@ struct Renderer {
     float stationRadius = 1.0f;
     uint32_t shipTris = 0;
     uint32_t stationTris = 0;
+    int starMaterialSlot = -1;
     bool modelLoaded = false;
 };
 
@@ -864,10 +886,10 @@ bool createDescriptorResources(Renderer& r) {
 
     VkDescriptorPoolSize size{};
     size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    size.descriptorCount = 512;
+    size.descriptorCount = 2048;
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pci.maxSets = 512;
+    pci.maxSets = 2048;
     pci.poolSizeCount = 1;
     pci.pPoolSizes = &size;
     if (!vkOk(vkCreateDescriptorPool(r.device, &pci, nullptr, &r.descriptorPool), "vkCreateDescriptorPool"))
@@ -1577,12 +1599,18 @@ struct Rng {
 
 void appendStarfield(Renderer& r, std::vector<Vertex>& allVertices,
                      std::vector<uint32_t>& allIndices) {
-    GpuMaterial starMat{};
-    starMat.color[0] = starMat.color[1] = starMat.color[2] = 3.0f;
-    starMat.color[3] = 1.0f;
-    starMat.texture = 0;
-    uint32_t starSlot = static_cast<uint32_t>(r.materials.size());
-    r.materials.push_back(starMat);
+    uint32_t starSlot;
+    if (r.starMaterialSlot >= 0) {
+        starSlot = static_cast<uint32_t>(r.starMaterialSlot);
+    } else {
+        GpuMaterial starMat{};
+        starMat.color[0] = starMat.color[1] = starMat.color[2] = 3.0f;
+        starMat.color[3] = 1.0f;
+        starMat.texture = 0;
+        starSlot = static_cast<uint32_t>(r.materials.size());
+        r.starMaterialSlot = static_cast<int>(starSlot);
+        r.materials.push_back(starMat);
+    }
     uint32_t first = static_cast<uint32_t>(allIndices.size());
     Rng rng{0x51a7f11du};
     for (int i = 0; i < kStarCount; ++i) {
@@ -1625,11 +1653,30 @@ void appendStarfield(Renderer& r, std::vector<Vertex>& allVertices,
     r.draws.push_back(cmd);
 }
 
-bool loadScene(Renderer& r, fldata::Vfs& vfs,
-                const std::string& shipModel, const std::string& shipMat) {
+void unloadScene(Renderer& r) {
+    vkDeviceWaitIdle(r.device);
+    if (r.vertexBuffer != VK_NULL_HANDLE) vkDestroyBuffer(r.device, r.vertexBuffer, nullptr);
+    if (r.vertexMemory != VK_NULL_HANDLE) vkFreeMemory(r.device, r.vertexMemory, nullptr);
+    if (r.indexBuffer != VK_NULL_HANDLE) vkDestroyBuffer(r.device, r.indexBuffer, nullptr);
+    if (r.indexMemory != VK_NULL_HANDLE) vkFreeMemory(r.device, r.indexMemory, nullptr);
+    r.vertexBuffer = VK_NULL_HANDLE;
+    r.vertexMemory = VK_NULL_HANDLE;
+    r.indexBuffer = VK_NULL_HANDLE;
+    r.indexMemory = VK_NULL_HANDLE;
+    r.draws.clear();
+    r.instances.clear();
+    r.systemObjects.clear();
+    r.indexCount = 0;
+    r.modelLoaded = false;
+}
+
+bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
+                const std::string& shipModel, const std::string& shipMat,
+                const std::string& systemNick, const std::string& spawnNick,
+                bool gateSpawn, bool nearGate, float outSpawnPos[3], float& outYaw) {
+    unloadScene(r);
     std::vector<Vertex> allVertices;
     std::vector<uint32_t> allIndices;
-    AssetStore assets(r, vfs);
     if (!assets.ok) {
         setSceneInfo("Error: fallback texture upload failed");
         return false;
@@ -1648,13 +1695,17 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs,
     uint32_t systemTrisLoaded = 0;
     std::string spawnName;
     float spawnTarget[3] = {0, 0, 0};
+    float spawnRadius = 0.0f;
+    bool spawnFound = false;
     std::vector<std::string> loadErrors;
 
     fldata::SystemDefinition def;
     std::string sysErr;
-    bool sysOk = fldata::loadSystem(vfs, "Li01", def, &sysErr);
+    bool sysOk = fldata::loadSystem(vfs, systemNick, def, &sysErr);
     if (!sysOk) {
-        loadErrors.push_back("Li01: " + sysErr);
+        setSceneInfo("Error: failed to load system " + systemNick + ": " + sysErr);
+        LOGE("failed to load system %s: %s", systemNick.c_str(), sysErr.c_str());
+        return false;
     } else {
         loadErrors = def.failures;
         struct LoadedModel {
@@ -1709,14 +1760,24 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs,
             info.base = obj.base;
             info.idsName = obj.idsName;
             info.dockable = obj.dockable;
+            info.isJumpGate = obj.isJumpGate;
+            info.isJumpHole = obj.isJumpHole;
+            info.gotoSystem = obj.gotoSystem;
+            info.gotoObject = obj.gotoObject;
+            info.gotoEffect = obj.gotoEffect;
             for (int a = 0; a < 3; ++a) info.pos[a] = inst.center[a];
             info.radius = inst.radius;
+            info.solarRadius = obj.solarRadius;
             r.systemObjects.push_back(info);
             systemTrisLoaded += lm.stats.tris;
             ++loadedObjects;
-            if (obj.nickname == "Li01_08") {
+            bool isJumpable = (obj.isJumpGate || obj.isJumpHole) && !obj.gotoSystem.empty() &&
+                              !obj.gotoObject.empty();
+            if (!spawnFound && (nearGate ? isJumpable : obj.nickname == spawnNick)) {
+                spawnFound = true;
                 spawnName = obj.nickname;
                 for (int a = 0; a < 3; ++a) spawnTarget[a] = obj.pos[a];
+                spawnRadius = std::max(obj.solarRadius, inst.radius);
             }
         }
     }
@@ -1737,18 +1798,26 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs,
     r.indexCount = static_cast<uint32_t>(allIndices.size());
     r.modelLoaded = true;
 
-    // Spawn 2400 m in front (+Z) of Manhattan (Li01_08), facing -Z at the station.
-    {
-        std::lock_guard<std::mutex> lock(g_flightMutex);
-        g_flight.pos[0] = spawnTarget[0];
-        g_flight.pos[1] = spawnTarget[1] + 300.0f;
-        g_flight.pos[2] = spawnTarget[2] + 2400.0f;
-        g_flight.yaw = 0.0f;
-        g_flight.pitch = 0.0f;
-        g_flight.roll = 0.0f;
-        g_flight.speed = 0.0f;
-        g_dock = fldata::docking::State{};
-        g_targetIndex = -1;
+    if (gateSpawn && spawnFound) {
+        // Arrive at a safe offset outside the matching gate, facing outward.
+        float dir[3] = {spawnTarget[0], spawnTarget[1], spawnTarget[2]};
+        float dl = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (dl < 1.0e-4f) { dir[0] = 0.0f; dir[1] = 0.0f; dir[2] = 1.0f; }
+        else { for (int a = 0; a < 3; ++a) dir[a] /= dl; }
+        float offset = std::max(spawnRadius, 300.0f) + 600.0f;
+        for (int a = 0; a < 3; ++a) outSpawnPos[a] = spawnTarget[a] + dir[a] * offset;
+        outYaw = std::atan2(dir[0], -dir[2]);
+    } else if (spawnFound) {
+        // Initial spawn: 2400 m in front (+Z) of Manhattan (Li01_08), facing -Z.
+        outSpawnPos[0] = spawnTarget[0];
+        outSpawnPos[1] = spawnTarget[1] + 300.0f;
+        outSpawnPos[2] = spawnTarget[2] + 2400.0f;
+        outYaw = 0.0f;
+    } else {
+        outSpawnPos[0] = 0.0f;
+        outSpawnPos[1] = 300.0f;
+        outSpawnPos[2] = 2400.0f;
+        outYaw = 0.0f;
     }
 
     size_t totalObjects = sysOk ? static_cast<size_t>(def.totalObjectSections) : 0;
@@ -1760,7 +1829,8 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs,
     if (loadErrors.size() > 4) failText += "; ...";
     char info[1024];
     std::snprintf(info, sizeof(info),
-                  "Li01: loaded %zu/%zu objects (resolved %zu, failures=%zu%s%s) | models=%zu draws=%zu (%zu sys refs) tris=%u (sys %u) | ship %u tris | stars=%d | mats=%zu tex=%zu (%.1f MB) | drawsTotal=%zu geo=%u | %ux%u",
+                  "%s: loaded %zu/%zu objects (resolved %zu, failures=%zu%s%s) | models=%zu draws=%zu (%zu sys refs) tris=%u (sys %u) | ship %u tris | stars=%d | mats=%zu tex=%zu (%.1f MB) | drawsTotal=%zu geo=%u | %ux%u",
+                  systemNick.c_str(),
                   loadedObjects, totalObjects, resolvedObjects, loadErrors.size(),
                   failText.empty() ? "" : " [", failText.empty() ? "" : (failText + "]").c_str(),
                   uniqueModels, r.draws.size(), systemDrawRefs, totalTris, systemTrisLoaded,
@@ -1768,7 +1838,8 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs,
                   static_cast<double>(r.textureBytes) / (1024.0 * 1024.0),
                   r.draws.size(), r.indexCount, r.extent.width, r.extent.height);
     LOGI("%s", info);
-    LOGI("spawn: near %s at (%.0f, %.0f, %.0f)", spawnName.c_str(), spawnTarget[0], spawnTarget[1], spawnTarget[2]);
+    LOGI("spawn: %s near %s at (%.0f, %.0f, %.0f) yaw=%.2f",
+         systemNick.c_str(), spawnName.c_str(), outSpawnPos[0], outSpawnPos[1], outSpawnPos[2], outYaw);
     setSceneInfo(info);
     return true;
 }
@@ -1841,9 +1912,10 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
 
     double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     VkClearValue clears[2]{};
-    clears[0].color.float32[0] = 0.02f;
-    clears[0].color.float32[1] = 0.04f;
-    clears[0].color.float32[2] = 0.08f;
+    float clearMix = std::max(0.0f, std::min(1.0f, g_jumpFade));
+    clears[0].color.float32[0] = 0.02f + (0.65f - 0.02f) * clearMix;
+    clears[0].color.float32[1] = 0.04f + (0.85f - 0.04f) * clearMix;
+    clears[0].color.float32[2] = 0.08f + (1.00f - 0.08f) * clearMix;
     clears[0].color.float32[3] = 1.0f;
     clears[1].depthStencil.depth = 1.0f;
     clears[1].depthStencil.stencil = 0;
@@ -1993,7 +2065,12 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                                : targetIdx;
             std::string targetInfo;
             std::string baseInfo;
-            if (shownIdx >= 0 && shownIdx < static_cast<int>(r.systemObjects.size())) {
+            if (jumpActive()) {
+                char jbuf[256];
+                std::snprintf(jbuf, sizeof(jbuf), "Jumping to %s (exit %s) ...",
+                              g_jump.destSystem.c_str(), g_jump.exitObject.c_str());
+                targetInfo = jbuf;
+            } else if (shownIdx >= 0 && shownIdx < static_cast<int>(r.systemObjects.size())) {
                 const auto& o = r.systemObjects[shownIdx];
                 float dx = o.pos[0] - st.pos[0];
                 float dy = o.pos[1] - st.pos[1];
@@ -2001,14 +2078,31 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                 float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
                 float surface = std::max(0.0f, dist - o.radius);
                 bool inRange = surface <= kDockSurfaceRange;
-                char tbuf[512];
+                char tbuf[900];
+                bool jumpType = o.isJumpGate || o.isJumpHole;
+                bool jumpable = jumpType && !o.gotoSystem.empty() && !o.gotoObject.empty();
+                bool inJumpRange = jumpable && surface <= fldata::jump::kJumpRange;
+                std::string jumpExtra;
+                if (jumpType) {
+                    char jbuf[320];
+                    std::snprintf(jbuf, sizeof(jbuf),
+                                  " | Jump=%s dest=%s exit=%s effect=%s",
+                                  o.isJumpGate ? "JUMP_GATE" : "JUMP_HOLE",
+                                  o.gotoSystem.empty() ? "(none)" : o.gotoSystem.c_str(),
+                                  o.gotoObject.empty() ? "(none)" : o.gotoObject.c_str(),
+                                  o.gotoEffect.empty() ? "(none)" : o.gotoEffect.c_str());
+                    jumpExtra = jbuf;
+                }
                 std::snprintf(tbuf, sizeof(tbuf),
                               "Target: %s [%s/%s] base=%s ids_name=%d dockable=%s range=%.0f m "
-                              "hull=%.0f m inDockRange=%s (<=%.0f m) | phase=%s",
+                              "hull=%.0f m inDockRange=%s (<=%.0f m) inJumpRange=%s (<=%.0f m) | "
+                              "phase=%s | Jumpable: %s%s",
                               o.nickname.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
                               o.base.empty() ? "(none)" : o.base.c_str(), o.idsName,
                               o.dockable ? "YES" : "NO", dist, surface, inRange ? "YES" : "NO",
-                              kDockSurfaceRange, fldata::docking::phaseName(dockSnap.phase));
+                              kDockSurfaceRange, inJumpRange ? "YES" : "NO", fldata::jump::kJumpRange,
+                              fldata::docking::phaseName(dockSnap.phase),
+                              jumpable ? "YES" : "NO", jumpExtra.c_str());
                 targetInfo = tbuf;
                 if (dockSnap.phase == fldata::docking::Phase::Docked) {
                     char bbuf[512];
@@ -2158,6 +2252,10 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
 
 void renderThread(ANativeWindow* window) {
     Renderer r;
+    std::string activeModelPath, activeMaterialPath;
+    std::string activeSystemNick;
+    std::unique_ptr<fldata::Vfs> sceneVfs;
+    std::unique_ptr<AssetStore> sceneAssets;
     auto start = std::chrono::steady_clock::now();
 
     if (!createInstance(r)) goto cleanup;
@@ -2238,11 +2336,28 @@ void renderThread(ANativeWindow* window) {
             // Absolute paths keep the TASK-0008 dev intent-extra override alive;
             // imported data is always resolved case-insensitively through VFS.
             bool absoluteOverride = !modelPath.empty() && modelPath[0] == '/';
-            fldata::Vfs vfs(absoluteOverride ? "/" : importRoot);
-            if (vfs.empty()) {
+            sceneVfs = std::make_unique<fldata::Vfs>(absoluteOverride ? "/" : importRoot);
+            if (sceneVfs->empty()) {
                 setSceneInfo("Error: no imported Freelancer data");
             } else {
-                loadScene(r, vfs, modelPath, materialPath);
+                activeModelPath = modelPath;
+                activeMaterialPath = materialPath;
+                sceneAssets = std::make_unique<AssetStore>(r, *sceneVfs);
+                float spawnPos[3] = {0, 300, 2400};
+                float spawnYaw = 0.0f;
+                bool nearGate = g_devNearGate.load();
+                if (loadScene(r, *sceneVfs, *sceneAssets, activeModelPath, activeMaterialPath,
+                              "Li01", "Li01_08", nearGate, nearGate, spawnPos, spawnYaw)) {
+                    activeSystemNick = "Li01";
+                    std::lock_guard<std::mutex> lock(g_flightMutex);
+                    for (int a = 0; a < 3; ++a) g_flight.pos[a] = spawnPos[a];
+                    g_flight.yaw = spawnYaw;
+                    g_flight.pitch = 0.0f;
+                    g_flight.roll = 0.0f;
+                    g_flight.speed = 0.0f;
+                    g_dock = fldata::docking::State{};
+                    g_targetIndex = -1;
+                }
             }
         }
     }
@@ -2258,6 +2373,7 @@ void renderThread(ANativeWindow* window) {
             dt = std::min(dt, 0.25f);
             accumulator += dt;
             fldata::flight::Input in{g_inputSteerX.load(), g_inputSteerY.load(), g_inputThrottle.load()};
+            bool needJumpReload = false;
             {
                 std::lock_guard<std::mutex> lock(g_flightMutex);
                 auto dist2To = [&](int i) {
@@ -2267,10 +2383,12 @@ void renderThread(ANativeWindow* window) {
                     float dz = o.pos[2] - g_flight.pos[2];
                     return dx * dx + dy * dy + dz * dz;
                 };
+                if (jumpActive()) g_cmdTarget.exchange(false);
                 if (g_cmdTarget.exchange(false)) {
                     std::vector<int> cand;
                     for (int i = 0; i < static_cast<int>(r.systemObjects.size()); ++i) {
-                        if (r.systemObjects[i].dockable) cand.push_back(i);
+                        const auto& o = r.systemObjects[i];
+                        if (o.dockable || o.isJumpGate || o.isJumpHole) cand.push_back(i);
                     }
                     std::sort(cand.begin(), cand.end(), [&](int a, int b) {
                         float da = dist2To(a), db = dist2To(b);
@@ -2284,6 +2402,43 @@ void renderThread(ANativeWindow* window) {
                                             ? cand[0]
                                             : cand[(static_cast<size_t>(it - cand.begin()) + 1) % cand.size()];
                     }
+                }
+                if (g_cmdJump.exchange(false)) {
+                    int ti = g_targetIndex;
+                    if (!jumpActive() && g_dock.phase == fldata::docking::Phase::Free && ti >= 0 &&
+                        ti < static_cast<int>(r.systemObjects.size())) {
+                        const auto& o = r.systemObjects[ti];
+                        float dx = o.pos[0] - g_flight.pos[0];
+                        float dy = o.pos[1] - g_flight.pos[1];
+                        float dz = o.pos[2] - g_flight.pos[2];
+                        float surface = fldata::jump::surfaceDistance(
+                            std::sqrt(dx * dx + dy * dy + dz * dz), o.radius);
+                        fldata::SystemObject jo;
+                        jo.nickname = o.nickname;
+                        jo.isJumpGate = o.isJumpGate;
+                        jo.isJumpHole = o.isJumpHole;
+                        jo.gotoSystem = o.gotoSystem;
+                        jo.gotoObject = o.gotoObject;
+                        jo.gotoEffect = o.gotoEffect;
+                        bool inRange = surface <= fldata::jump::kJumpRange;
+                        if (fldata::jump::requestJump(g_jump, ti, jo, inRange)) {
+                            for (int a = 0; a < 3; ++a) g_jumpStartPos[a] = g_flight.pos[a];
+                            g_jumpOriginYaw = g_flight.yaw;
+                            g_jumpOriginPitch = g_flight.pitch;
+                            g_flight.speed = 0.0f;
+                            LOGI("Jump start: target %s -> %s (exit %s) surface=%.0f m",
+                                 o.nickname.c_str(), g_jump.destSystem.c_str(),
+                                 g_jump.exitObject.c_str(), surface);
+                        } else {
+                            LOGI("Jump rejected: target=%s surface=%.0f m inRange=%d",
+                                 o.nickname.c_str(), surface, inRange ? 1 : 0);
+                        }
+                    }
+                }
+                if (jumpActive()) {
+                    // Controls are locked during the jump sequence.
+                    g_cmdDock.exchange(false);
+                    g_cmdLaunch.exchange(false);
                 }
                 if (g_cmdDock.exchange(false)) {
                     int ti = g_targetIndex;
@@ -2304,7 +2459,30 @@ void renderThread(ANativeWindow* window) {
                 }
                 int steps = 0;
                 while (accumulator >= fldata::flight::kFixedDt && steps < 30) {
-                    if (g_dock.phase == fldata::docking::Phase::Free) {
+                    if (jumpActive()) {
+                        bool arrived = fldata::jump::step(g_jump, fldata::flight::kFixedDt);
+                        float t = std::min(1.0f, g_jump.elapsed / fldata::jump::kJumpDuration);
+                        float e = t * t * (3.0f - 2.0f * t);
+                        const auto& o = r.systemObjects[g_jump.gateIndex];
+                        for (int a = 0; a < 3; ++a) {
+                            g_flight.pos[a] = g_jumpStartPos[a] + (o.pos[a] - g_jumpStartPos[a]) * e;
+                        }
+                        float dx = o.pos[0] - g_flight.pos[0];
+                        float dy = o.pos[1] - g_flight.pos[1];
+                        float dz = o.pos[2] - g_flight.pos[2];
+                        float horiz = std::sqrt(dx * dx + dz * dz);
+                        if (horiz > 1.0f) g_flight.yaw = std::atan2(dx, -dz);
+                        if (std::sqrt(dx * dx + dy * dy + dz * dz) > 1.0f) {
+                            g_flight.pitch = std::atan2(dy, horiz);
+                        }
+                        g_jumpFade = fldata::jump::fade(g_jump);
+                        if (arrived) {
+                            needJumpReload = true;
+                            accumulator = 0.0f;
+                            ++steps;
+                            break;
+                        }
+                    } else if (g_dock.phase == fldata::docking::Phase::Free) {
                         fldata::flight::step(g_flight, in, fldata::flight::kFixedDt);
                     } else if (g_dock.phase == fldata::docking::Phase::Docking ||
                                g_dock.phase == fldata::docking::Phase::Launching) {
@@ -2333,6 +2511,71 @@ void renderThread(ANativeWindow* window) {
                     ++steps;
                 }
                 if (accumulator > fldata::flight::kFixedDt * 4) accumulator = 0.0f;
+            }
+            if (needJumpReload) {
+                std::string dest = g_jump.destSystem;
+                std::string exitObj = g_jump.exitObject;
+                std::string origin = activeSystemNick;
+                float spawnPos[3] = {0, 300, 2400};
+                float spawnYaw = 0.0f;
+                bool ok = false;
+                if (sceneVfs && sceneAssets && !activeModelPath.empty()) {
+                    ok = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath, activeMaterialPath,
+                                   dest, exitObj, true, false, spawnPos, spawnYaw);
+                }
+                if (ok) {
+                    activeSystemNick = dest;
+                    {
+                        std::lock_guard<std::mutex> lock(g_flightMutex);
+                        for (int a = 0; a < 3; ++a) g_flight.pos[a] = spawnPos[a];
+                        g_flight.yaw = spawnYaw;
+                        g_flight.pitch = 0.0f;
+                        g_flight.roll = 0.0f;
+                        g_flight.speed = 0.0f;
+                        g_dock = fldata::docking::State{};
+                        g_targetIndex = -1;
+                    }
+                    fldata::jump::reset(g_jump);
+                    g_jumpArrivalFade = 1.0f;
+                    g_jumpFade = 1.0f;
+                    ++g_jumpCount;
+                    LOGI("Jump #%d complete: now in %s near exit %s at (%.0f, %.0f, %.0f) yaw=%.2f",
+                         g_jumpCount, dest.c_str(), exitObj.c_str(),
+                         spawnPos[0], spawnPos[1], spawnPos[2], spawnYaw);
+                } else {
+                    LOGI("Jump to %s failed, returning to %s", dest.c_str(), origin.c_str());
+                    bool restored = false;
+                    if (sceneVfs && sceneAssets && !activeModelPath.empty()) {
+                        restored = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath,
+                                             activeMaterialPath, origin, "", false, false,
+                                             spawnPos, spawnYaw);
+                    }
+                    fldata::jump::reset(g_jump);
+                    g_jumpArrivalFade = 0.0f;
+                    g_jumpFade = 0.0f;
+                    if (restored) {
+                        {
+                            std::lock_guard<std::mutex> lock(g_flightMutex);
+                            for (int a = 0; a < 3; ++a) g_flight.pos[a] = g_jumpStartPos[a];
+                            g_flight.yaw = g_jumpOriginYaw;
+                            g_flight.pitch = g_jumpOriginPitch;
+                            g_flight.roll = 0.0f;
+                            g_flight.speed = 0.0f;
+                            g_dock = fldata::docking::State{};
+                            g_targetIndex = -1;
+                        }
+                        setSceneInfo("Error: jump to " + dest + " failed; returned to " + origin +
+                                     " | " + dest + " load error shown below");
+                    } else {
+                        setSceneInfo("Error: jump to " + dest + " failed and " + origin +
+                                     " could not be restored");
+                    }
+                }
+            } else if (!jumpActive() && g_jumpArrivalFade > 0.0f) {
+                g_jumpArrivalFade = std::max(0.0f, g_jumpArrivalFade - dt * 1.8f);
+                g_jumpFade = g_jumpArrivalFade;
+            } else if (!jumpActive()) {
+                g_jumpFade = 0.0f;
             }
             if (g_resizeRequested.exchange(false)) {
                 LOGI("Surface resized to %ux%u, recreating swapchain",
@@ -2520,6 +2763,16 @@ Java_com_freelancer_android_MainActivity_nativeCycleTarget(JNIEnv*, jclass) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_freelancer_android_MainActivity_nativeRequestDock(JNIEnv*, jclass) {
     g_cmdDock.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeRequestJump(JNIEnv*, jclass) {
+    g_cmdJump.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetDevNearGate(JNIEnv*, jclass) {
+    g_devNearGate.store(true);
 }
 
 extern "C" JNIEXPORT void JNICALL

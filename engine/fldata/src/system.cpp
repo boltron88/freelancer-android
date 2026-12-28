@@ -231,6 +231,23 @@ bool loadSystem(Vfs& vfs, const std::string& nickname, SystemDefinition& out,
         obj.nickname = entryString(sec, "nickname");
         obj.archetype = entryString(sec, "Archetype");
         obj.base = entryString(sec, "base");
+        {
+            std::string raw = entryString(sec, "goto");
+            std::vector<std::string> parts;
+            std::string cur;
+            for (char c : raw) {
+                if (c == ',') {
+                    parts.push_back(trim(cur));
+                    cur.clear();
+                } else {
+                    cur.push_back(c);
+                }
+            }
+            if (!trim(cur).empty() || !parts.empty()) parts.push_back(trim(cur));
+            if (parts.size() > 0) obj.gotoSystem = parts[0];
+            if (parts.size() > 1) obj.gotoObject = parts[1];
+            if (parts.size() > 2) obj.gotoEffect = parts[2];
+        }
         if (const IniEntry* ids = findEntry(sec, "ids_name")) {
             unsigned id = 0;
             if (parseUint(*ids, id)) obj.idsName = static_cast<int>(id);
@@ -254,6 +271,9 @@ bool loadSystem(Vfs& vfs, const std::string& nickname, SystemDefinition& out,
                 obj.archetypeType = a.type;
                 obj.solarRadius = a.solarRadius;
                 obj.dockable = a.dockable;
+                std::string typeLow = lowerAscii(a.type);
+                obj.isJumpGate = typeLow == "jump_gate";
+                obj.isJumpHole = typeLow == "jump_hole";
                 if (a.modelRaw.empty()) {
                     obj.error = "archetype has no DA_archetype: " + obj.archetype;
                 } else {
