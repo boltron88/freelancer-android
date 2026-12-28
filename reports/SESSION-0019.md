@@ -65,4 +65,4 @@ Test setup: existing device save was a legacy v1 save; first launch migrated it 
 - [x] No retail files; no unlock code anywhere — **VERIFIED** (`git diff --stat` only source/tests/docs/screenshots; no retail assets added; no unlock code added).
 
 ## GitHub Actions
-- Pending push; update after CI run.
+- **VERIFIED** — Run `52408550623` on commit `de9d750` (TASK-0019 job board and missions): `host-tests` passed (CTest 13/13 including `mission_test` + `trade_test`) and `build` passed (debug APK + artifact upload), conclusion `success`.
