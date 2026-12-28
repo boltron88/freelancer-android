@@ -32,6 +32,7 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0005 host tests pass (CTest 2/2: `ini_test`, `utf_test`; synthetic full/compact/empty/malformed/deep/wide cases) and `./gradlew assembleDebug` exit 0 with arm64-v8a `libfldata.a`.
 - **VERIFIED** — GitHub Actions run `52190814700` on TASK-0003 commit `ec6e959`: `host-tests` job passed in 5s (CMake configure/build/CTest) and `build` job passed in 1m15s (debug APK + artifact).
 - **VERIFIED** — GitHub Actions run `52194894510` on TASK-0004 commit `b77276d`: `host-tests` job passed and `build` job passed in 59s (debug APK + artifact upload).
+- **VERIFIED** — GitHub Actions run `52197219415` on TASK-0005 commit `ee7a670`: `host-tests` job passed in 18s and `build` job passed in 53s (debug APK + artifact upload).
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task

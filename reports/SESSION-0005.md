@@ -20,6 +20,6 @@ Date: 2026-12-28
 
 ## Build, commit, CI
 
-- **VERIFIED** — Local Android debug build: `./gradlew assembleDebug` exit 0 (arm64-v8a `libfldata.a` includes UTF parser; see build log).
+- **VERIFIED** — Local Android debug build: `./gradlew assembleDebug` exit 0, `BUILD SUCCESSFUL in 1m 36s`, `configureCMakeDebug[arm64-v8a]` and `buildCMakeDebug[arm64-v8a]` succeeded (arm64-v8a `libfldata.a` includes UTF parser).
 - **NOT-STARTED** — Device install/launch for this library-only task (not required; prior hello-Vulkan APK remains unchanged in behavior).
-- **IMPLEMENTED-UNVERIFIED** — GitHub Actions green result recorded after push.
+- **VERIFIED** — GitHub Actions run `52197219415` on commit `ee7a670`: `host-tests` passed in 18s (CMake configure/build/CTest) and `build` passed in 53s (debug APK + artifact upload).
