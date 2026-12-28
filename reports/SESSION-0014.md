@@ -54,4 +54,4 @@ Measured on device during test: `fps=60`, `draws=168`, `tris=17068` in flight lo
 
 ## CI
 
-Pending push of this commit; update with GitHub Actions run id after green.
+**VERIFIED** — GitHub Actions run `52248963052` on commit `293a139` ("TASK-0014 targeting + docking vertical slice"): both jobs green (`host-tests` success, `build` success). URL: https://github.com/boltron88/freelancer-android/actions/runs/52248963052
