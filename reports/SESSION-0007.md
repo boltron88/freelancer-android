@@ -108,8 +108,10 @@ no rendering, importer, animation playback or palette-8-bit texture decoding.
 - **VERIFIED** — `./gradlew assembleDebug` exit 0 (`BUILD SUCCESSFUL in
   1m 20s`), arm64-v8a `libfldata.a`/APK build succeeded.
 - **VERIFIED** — Existing `ini_test`, `utf_test`, `geometry_test` still pass.
-- **PENDING** — GitHub Actions run for this task's push; run ID recorded in
-  `memory/STATUS.md` after push.
+- **VERIFIED** — GitHub Actions run `52207495536` on task commit `cb5640a`
+  (`TASK-0007: MAT materials and DDS/Targa texture decoding`): completed
+  `success`; `host-tests` passed in 13s (CMake configure/build/CTest including
+  `material_test`) and `build` passed (debug APK + upload).
 
 ## Next
 
