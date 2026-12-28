@@ -46,7 +46,18 @@ commodities, factions, missions) with verified/total per category.
        real station `trading_outpost_lod.cmp` + 900-star starfield,
        7,824 tris/54 draws, measured ~60 fps, touch steer+throttle with live
        telemetry (`reports/SESSION-0012.md`, `reports/evidence/session12-*.png`);
-       fixed-timestep flight math unit-tested (CTest 6/6); animated/palette
+       TASK-0013 Li01 (New York) system load VERIFIED on SM-S908E:
+       140/140 objects, 32 unique models, 168 materials, 109 textures
+       (14.4 MB), shared geometry/material/texture instancing, true object
+       transforms, LOD0, sphere `.sph` planets/sun, procedural stars retained,
+       near=5/far=300,000 with frustum+distance culling, spawn near
+       `Li01_08` Manhattan station, HUD nearest-object distance, 59.98 fps
+       over 10.004 s, `reports/SESSION-0013.md`,
+       `reports/evidence/session13-spawn.png`,
+       `reports/evidence/session13-approach.png`; synthetic `system_test`
+       CTest 7/7 passed; unresolved materials `none` + `badlandshazardobject`
+       white fallback; docking/tradelane travel/NPCs/AI/missions/audio/other
+       system spawn UI NOT-STARTED; animated/palette
        textures, ship picker and general ship animation NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
       (touch flight VERIFIED TASK-0012; orbit/picker NOT-STARTED; diagnostics

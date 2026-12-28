@@ -1,0 +1,115 @@
+#include "fldata/system.h"
+#include "fldata/vfs.h"
+
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+namespace fs = std::filesystem;
+
+static void writeFile(const fs::path& p, const std::string& text) {
+    fs::create_directories(p.parent_path());
+    std::ofstream out(p, std::ios::binary);
+    out << text;
+}
+
+int main() {
+    fs::path root = fs::temp_directory_path() / "fldata_system_test";
+    fs::remove_all(root);
+    fs::create_directories(root);
+
+    writeFile(root / "DATA/UNIVERSE/universe.ini",
+        "[System]\n"
+        "nickname = Li01\n"
+        "file = Systems\\Li01\\Li01.ini\n"
+        "[System]\n"
+        "nickname = Other\n"
+        "file = Universe\\Systems\\Other\\Other.ini\n");
+    writeFile(root / "DATA/UNIVERSE/SYSTEMS/LI01/Li01.ini",
+        "[Object]\n"
+        "nickname = st1\n"
+        "pos = 10, 20, 30\n"
+        "rotate = 0, 90, 0\n"
+        "Archetype = station_a\n"
+        "[Object]\n"
+        "nickname = ship1\n"
+        "pos = -1, 2, 3\n"
+        "Archetype = ship_a\n"
+        "[Object]\n"
+        "nickname = ghost\n"
+        "pos = 0, 0, 0\n"
+        "Archetype = missing_a\n"
+        "[Object]\n"
+        "nickname = badmodel\n"
+        "pos = 0, 0, 0\n"
+        "Archetype = bad_model_a\n");
+    writeFile(root / "DATA/SOLAR/solararch.ini",
+        "[Solar]\n"
+        "nickname = station_a\n"
+        "type = STATION\n"
+        "DA_archetype = solar\\station.cmp\n"
+        "material_library = solar\\station.mat\n"
+        "solar_radius = 600\n"
+        "[Solar]\n"
+        "nickname = bad_model_a\n"
+        "DA_archetype = solar\\does_not_exist.cmp\n");
+    writeFile(root / "DATA/SHIPS/shiparch.ini",
+        "[Ship]\n"
+        "nickname = ship_a\n"
+        "DA_archetype = ships\\fighter.cmp\n"
+        "material_library = ships\\fighter.mat\n");
+    writeFile(root / "DATA/SOLAR/station.cmp", "dummy");
+    writeFile(root / "DATA/SOLAR/station.mat", "dummy");
+    writeFile(root / "DATA/SHIPS/fighter.cmp", "dummy");
+    writeFile(root / "DATA/SHIPS/fighter.mat", "dummy");
+
+    fldata::Vfs vfs(root.string());
+    std::string err;
+    std::string sysPath;
+    assert(fldata::findSystemFile(vfs, "li01", sysPath, &err));
+    assert(sysPath == "DATA/UNIVERSE/Systems/Li01/Li01.ini");
+    assert(!fldata::findSystemFile(vfs, "Nope", sysPath, &err));
+
+    fldata::SystemDefinition def;
+    assert(fldata::loadSystem(vfs, "Li01", def, &err));
+    assert(def.totalObjectSections == 4);
+    assert(def.resolvedObjects == 2);
+    assert(def.objects.size() == 4);
+    assert(def.objects[0].resolved);
+    assert(def.objects[0].nickname == "st1");
+    assert(def.objects[0].archetypeType == "STATION");
+    assert(def.objects[0].modelPath == "DATA/solar/station.cmp");
+    assert(def.objects[0].materialLibraries.size() == 1);
+    assert(def.objects[0].materialLibraries[0] == "DATA/solar/station.mat");
+    assert(std::fabs(def.objects[0].pos[0] - 10.0f) < 1e-4f);
+    assert(std::fabs(def.objects[0].rotate[1] - 90.0f) < 1e-4f);
+    assert(def.objects[0].hasRotate);
+    assert(def.objects[1].resolved);
+    assert(def.objects[1].modelPath == "DATA/ships/fighter.cmp");
+    assert(!def.objects[2].resolved);
+    assert(def.objects[2].error.find("archetype not found") != std::string::npos);
+    assert(!def.objects[3].resolved);
+    assert(def.objects[3].error.find("model not found") != std::string::npos);
+    assert(def.failures.size() == 2);
+    assert(def.failures[0].find("ghost") != std::string::npos);
+    assert(def.failures[1].find("badmodel") != std::string::npos);
+
+    float m[16], r3[9];
+    fldata::objectModelMatrix(def.objects[0], m, r3);
+    float px = m[0] * 1.0f + m[12];
+    float py = m[1] * 1.0f + m[13];
+    float pz = m[2] * 1.0f + m[14];
+    assert(std::fabs(px - 10.0f) < 1e-3f);
+    assert(std::fabs(py - 20.0f) < 1e-3f);
+    assert(std::fabs(pz - 29.0f) < 1e-3f);
+    assert(std::fabs(r3[2] - 1.0f) < 1e-4f);  // yaw 90: +X -> -Z
+    assert(std::fabs(r3[6] + 1.0f) < 1e-4f);  // +X -> -Z
+
+    fs::remove_all(root);
+    std::cout << "system_test passed\n";
+    return 0;
+}

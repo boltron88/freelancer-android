@@ -9,6 +9,7 @@
 #include "fldata/geometry.h"
 #include "fldata/ini.h"
 #include "fldata/material.h"
+#include "fldata/system.h"
 #include "fldata/vfs.h"
 #include "ship_shaders.h"
 
@@ -54,8 +55,9 @@ std::atomic<float> g_inputSteerX{0.0f};
 std::atomic<float> g_inputSteerY{0.0f};
 std::atomic<float> g_inputThrottle{0.0f};
 std::string g_flightInfo;
+constexpr float kNearPlane = 5.0f;
+constexpr float kFarPlane = 300000.0f;
 constexpr int kStarCount = 900;
-constexpr float kStationPos[3] = {550.0f, 40.0f, -1800.0f};
 
 const char* vkResultName(VkResult r) {
     switch (r) {
@@ -120,6 +122,7 @@ struct GpuTexture {
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkDescriptorSet descriptor = VK_NULL_HANDLE;
+    size_t bytes = 0;
 };
 
 struct GpuMaterial {
@@ -131,7 +134,21 @@ struct DrawCmd {
     uint32_t firstIndex = 0;
     uint32_t indexCount = 0;
     uint32_t material = 0;
-    int objectId = 0;  // 0 ship, 1 station, 2 starfield
+    int objectId = 0;  // 0 ship, 1 station (unused), 2 starfield, 3 Li01 instance
+    uint32_t instance = UINT32_MAX;
+};
+
+struct SystemInstance {
+    float model[16];
+    float rot[9];  // row-major rotation (matches shader normal basis rows)
+    float center[3];
+    float radius = 1.0f;
+};
+
+struct SystemObjectInfo {
+    std::string nickname;
+    float pos[3] = {0, 0, 0};
+    float radius = 1.0f;
 };
 
 struct Renderer {
@@ -165,6 +182,13 @@ struct Renderer {
     std::vector<GpuTexture> textures;
     std::vector<GpuMaterial> materials;
     std::vector<DrawCmd> draws;
+    std::vector<SystemInstance> instances;
+    std::vector<SystemObjectInfo> systemObjects;
+    size_t textureBytes = 0;
+    uint32_t systemTrisLoaded = 0;
+    uint32_t systemDrawRefs = 0;
+    uint32_t drawnCalls = 0;
+    uint32_t drawnTris = 0;
     VkBuffer vertexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
     VkBuffer indexBuffer = VK_NULL_HANDLE;
@@ -824,10 +848,10 @@ bool createDescriptorResources(Renderer& r) {
 
     VkDescriptorPoolSize size{};
     size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    size.descriptorCount = 64;
+    size.descriptorCount = 512;
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pci.maxSets = 64;
+    pci.maxSets = 512;
     pci.poolSizeCount = 1;
     pci.pPoolSizes = &size;
     if (!vkOk(vkCreateDescriptorPool(r.device, &pci, nullptr, &r.descriptorPool), "vkCreateDescriptorPool"))
@@ -965,6 +989,7 @@ bool uploadTexture(Renderer& r, const fldata::Texture& tex, GpuTexture& out) {
         LOGE("Texture decode failed: %s format=%d", tex.name.c_str(), static_cast<int>(tex.format));
         return false;
     }
+    out.bytes = rgba.size();
     VkBuffer staging = VK_NULL_HANDLE;
     VkDeviceMemory stagingMem = VK_NULL_HANDLE;
     VkBufferCreateInfo bci{};
@@ -1113,53 +1138,23 @@ bool createHostBuffer(Renderer& r, VkBuffer& buf, VkDeviceMemory& mem, const voi
     return true;
 }
 
-struct ModelStats {
-    size_t parts = 0;
-    size_t joints = 0;
-    size_t resolvedJoints = 0;
-    uint32_t tris = 0;
-    float center[3] = {0.0f, 0.0f, 0.0f};
-    float radius = 1.0f;
-    fldata::TextureFormat fmt = fldata::TextureFormat::Dxt1;
-};
+struct AssetStore {
+    struct Lib {
+        bool ok = false;
+        fldata::MaterialLibrary mats;
+        fldata::TextureLibrary texs;
+        std::unordered_map<uint32_t, size_t> matById;
+        std::unordered_map<std::string, size_t> matByName;
+        std::unordered_map<std::string, size_t> texByName;
+    };
+    Renderer& r;
+    fldata::Vfs& vfs;
+    std::unordered_map<std::string, Lib> libs;
+    std::unordered_map<std::string, size_t> uploadedTex;
+    std::unordered_map<std::string, size_t> matSlots;
+    bool ok = true;
 
-bool appendModel(Renderer& r, fldata::Vfs& vfs, const std::string& modelPath,
-                 const std::string& materialPath, int objectId,
-                 std::vector<Vertex>& allVertices, std::vector<uint32_t>& allIndices,
-                 ModelStats& stats) {
-    const size_t vertStart = allVertices.size();
-    const size_t idxStart = allIndices.size();
-    std::string modelBytes, matBytes, readError;
-    if (!vfs.readFile(modelPath, modelBytes, &readError)) {
-        std::string err = "Error: cannot open model " + modelPath + ": " + readError;
-        LOGE("%s", err.c_str());
-        setSceneInfo(err);
-        return false;
-    }
-    if (!vfs.readFile(materialPath, matBytes, &readError)) {
-        std::string err = "Error: cannot open materials " + materialPath + ": " + readError;
-        LOGE("%s", err.c_str());
-        setSceneInfo(err);
-        return false;
-    }
-
-    try {
-        fldata::UtfDocument modelDoc = fldata::UtfDocument::parse(modelBytes);
-        fldata::UtfDocument matDoc = fldata::UtfDocument::parse(matBytes);
-        fldata::Model model = fldata::parseModel(modelDoc);
-        const fldata::UtfNode* matLibNode = fldata::findMaterialLibrary(matDoc);
-        const fldata::UtfNode* texLibNode = fldata::findTextureLibrary(matDoc);
-        if (!matLibNode) {
-            std::string err = "Error: no material library in " + materialPath;
-            LOGE("%s", err.c_str());
-            setSceneInfo(err);
-            return false;
-        }
-        fldata::MaterialLibrary matLib = fldata::parseMaterialLibrary(matDoc, *matLibNode);
-        fldata::TextureLibrary texLib;
-        if (texLibNode) texLib = fldata::parseTextureLibrary(matDoc, *texLibNode);
-
-        // White fallback texture slot 0 for untextured materials.
+    AssetStore(Renderer& rr, fldata::Vfs& vv) : r(rr), vfs(vv) {
         fldata::Texture white;
         white.name = "__white";
         white.format = fldata::TextureFormat::Rgba32_8888;
@@ -1170,71 +1165,255 @@ bool appendModel(Renderer& r, fldata::Vfs& vfs, const std::string& modelPath,
         fldata::TextureSurface ws;
         ws.mips.push_back(wm);
         white.surfaces.push_back(ws);
-        GpuTexture whiteGpu;
-        if (!uploadTexture(r, white, whiteGpu)) {
-            setSceneInfo("Error: white texture upload failed");
-            return false;
+        GpuTexture gpu;
+        if (!uploadTexture(r, white, gpu)) {
+            ok = false;
+            return;
         }
-        r.textures.push_back(whiteGpu);
+        r.textures.push_back(gpu);
+        r.textureBytes += gpu.bytes;
+    }
 
-        std::unordered_map<std::string, size_t> texNameToSlot;
-        std::unordered_map<std::string, size_t> texIndexByName;
-        for (size_t i = 0; i < texLib.textures.size(); ++i) {
-            texIndexByName[lowerAscii(texLib.textures[i].name)] = i;
+    Lib* lib(const std::string& path) {
+        std::string key = lowerAscii(path);
+        auto it = libs.find(key);
+        if (it != libs.end()) return &it->second;
+        Lib l;
+        std::string bytes, err;
+        if (!vfs.readFile(path, bytes, &err)) {
+            LOGE("Material library missing: %s (%s)", path.c_str(), err.c_str());
+            return &libs.emplace(key, std::move(l)).first->second;
         }
-        std::unordered_map<std::string, size_t> uploadedByName;
-        auto textureSlotFor = [&](const std::string& name) -> size_t {
-            std::string key = lowerAscii(name);
-            auto fit = uploadedByName.find(key);
-            if (fit != uploadedByName.end()) return fit->second;
-            auto it = texIndexByName.find(key);
-            if (it == texIndexByName.end()) {
-                LOGE("Texture not found in library: %s", name.c_str());
+        try {
+            fldata::UtfDocument doc = fldata::UtfDocument::parse(bytes);
+            const fldata::UtfNode* mn = fldata::findMaterialLibrary(doc);
+            const fldata::UtfNode* tn = fldata::findTextureLibrary(doc);
+            if (mn) l.mats = fldata::parseMaterialLibrary(doc, *mn);
+            if (tn) l.texs = fldata::parseTextureLibrary(doc, *tn);
+            l.ok = mn || tn;
+            for (size_t i = 0; i < l.mats.materials.size(); ++i) {
+                const auto& m = l.mats.materials[i];
+                l.matByName[lowerAscii(m.name)] = i;
+                l.matById[fldata::resourceId(m.name)] = i;
+            }
+            for (size_t i = 0; i < l.texs.textures.size(); ++i) {
+                l.texByName[lowerAscii(l.texs.textures[i].name)] = i;
+            }
+        } catch (const std::exception& e) {
+            LOGE("Material library parse failed: %s (%s)", path.c_str(), e.what());
+        }
+        return &libs.emplace(key, std::move(l)).first->second;
+    }
+
+    size_t textureByName(const std::vector<std::string>& paths, const std::string& name) {
+        std::string lname = lowerAscii(name);
+        for (const auto& path : paths) {
+            std::string key = lowerAscii(path);
+            Lib* l = lib(path);
+            if (!l->ok) continue;
+            auto it = l->texByName.find(lname);
+            if (it == l->texByName.end()) continue;
+            std::string ukey = key + "|" + lname;
+            auto uit = uploadedTex.find(ukey);
+            if (uit != uploadedTex.end()) return uit->second;
+            GpuTexture gpu;
+            if (!uploadTexture(r, l->texs.textures[it->second], gpu)) {
+                LOGE("Texture upload failed: %s", name.c_str());
                 return 0;
             }
-            GpuTexture gpu;
-            if (!uploadTexture(r, texLib.textures[it->second], gpu)) return 0;
             size_t slot = r.textures.size();
             r.textures.push_back(gpu);
-            uploadedByName[key] = slot;
+            r.textureBytes += gpu.bytes;
+            uploadedTex[ukey] = slot;
             return slot;
-        };
-
-        std::unordered_map<uint32_t, size_t> libMatByName;
-        for (size_t i = 0; i < matLib.materials.size(); ++i) {
-            libMatByName[fldata::resourceId(matLib.materials[i].name)] = i;
         }
-        std::unordered_map<uint32_t, size_t> matSlotById;
-        auto materialSlotFor = [&](uint32_t materialId, const std::string& debugName) -> size_t {
-            auto found = matSlotById.find(materialId);
-            if (found != matSlotById.end()) return found->second;
-            GpuMaterial gm{};
-            gm.color[0] = gm.color[1] = gm.color[2] = gm.color[3] = 1.0f;
-            gm.texture = 0;
-            auto it = libMatByName.find(materialId);
-            if (it != libMatByName.end()) {
-                const fldata::Material& m = matLib.materials[it->second];
-                float r0 = m.diffuse.r, g0 = m.diffuse.g, b0 = m.diffuse.b;
-                bool tint = (r0 + g0 + b0) > 0.02f;
-                if (tint) {
-                    gm.color[0] = r0;
-                    gm.color[1] = g0;
-                    gm.color[2] = b0;
-                }
-                if (m.diffuseTexture.present) {
-                    gm.texture = textureSlotFor(m.diffuseTexture.name);
-                    if (!tint) gm.color[0] = gm.color[1] = gm.color[2] = 1.0f;
-                } else {
-                    gm.color[3] = 1.0f;
-                }
-            } else {
-                LOGE("Material unresolved: %s id=%u", debugName.c_str(), materialId);
+        LOGE("Texture not found in libraries: %s", name.c_str());
+        return 0;
+    }
+
+    size_t materialSlot(const std::vector<std::string>& paths, uint32_t materialId,
+                        const std::string& materialName) {
+        std::string lname = lowerAscii(materialName);
+        for (const auto& path : paths) {
+            std::string key = lowerAscii(path);
+            Lib* l = lib(path);
+            if (!l->ok) continue;
+            size_t idx = SIZE_MAX;
+            if (materialId != 0) {
+                auto it = l->matById.find(materialId);
+                if (it != l->matById.end()) idx = it->second;
             }
+            if (idx == SIZE_MAX && !lname.empty()) {
+                auto it = l->matByName.find(lname);
+                if (it != l->matByName.end()) idx = it->second;
+            }
+            if (idx == SIZE_MAX) continue;
+            std::string mkey = key + "|" + std::to_string(idx);
+            auto sit = matSlots.find(mkey);
+            if (sit != matSlots.end()) return sit->second;
+            const fldata::Material& m = l->mats.materials[idx];
+            GpuMaterial gm;
+            if (m.hasDiffuse) {
+                gm.color[0] = m.diffuse.r;
+                gm.color[1] = m.diffuse.g;
+                gm.color[2] = m.diffuse.b;
+                gm.color[3] = 1.0f;
+            }
+            if (!m.diffuseTexture.name.empty())
+                gm.texture = static_cast<uint32_t>(textureByName(paths, m.diffuseTexture.name));
             size_t slot = r.materials.size();
             r.materials.push_back(gm);
-            matSlotById[materialId] = slot;
+            matSlots[mkey] = slot;
             return slot;
-        };
+        }
+        LOGE("Material unresolved: %s id=%u", materialName.c_str(), materialId);
+        // Fallback white material slot keyed separately.
+        auto fit = matSlots.find("__fallback");
+        if (fit != matSlots.end()) return fit->second;
+        GpuMaterial gm;
+        size_t slot = r.materials.size();
+        r.materials.push_back(gm);
+        matSlots["__fallback"] = slot;
+        return slot;
+    }
+};
+
+struct ModelStats {
+    size_t parts = 0;
+    size_t joints = 0;
+    size_t resolvedJoints = 0;
+    uint32_t tris = 0;
+    float center[3] = {0.0f, 0.0f, 0.0f};
+    float radius = 1.0f;
+    fldata::TextureFormat fmt = fldata::TextureFormat::Dxt1;
+};
+
+bool appendSphereModel(AssetStore& assets, fldata::Vfs& vfs, const std::string& modelPath,
+                       const std::vector<std::string>& materialPaths, int objectId,
+                       std::vector<Vertex>& allVertices, std::vector<uint32_t>& allIndices,
+                       ModelStats& stats, std::vector<DrawCmd>& outDraws) {
+    std::string bytes, err;
+    if (!vfs.readFile(modelPath, bytes, &err)) {
+        LOGE("Sphere model missing: %s (%s)", modelPath.c_str(), err.c_str());
+        return false;
+    }
+    try {
+        fldata::UtfDocument doc = fldata::UtfDocument::parse(bytes);
+        const fldata::UtfNode* root = &doc.root();
+        if (const fldata::UtfNode* sp = root->findChild("Sphere")) root = sp;
+        const fldata::UtfNode* rn = root->findChild("Radius");
+        const fldata::UtfNode* sn = root->findChild("Sides");
+        if (!rn || !sn) return false;
+        float radius = 0.0f;
+        uint32_t sides = 0;
+        auto rd = doc.leafData(*rn);
+        auto sd = doc.leafData(*sn);
+        if (rd.size() >= 4) std::memcpy(&radius, rd.data(), 4);
+        if (sd.size() >= 4) std::memcpy(&sides, sd.data(), 4);
+        if (!(radius > 0.0f)) return false;
+        (void)sides;
+        std::vector<std::string> matNames;
+        for (int i = 0; i < 64; ++i) {
+            const fldata::UtfNode* mn = root->findChild("M" + std::to_string(i));
+            if (!mn) break;
+            auto md = doc.leafData(*mn);
+            std::string n(md.data(), md.size());
+            while (!n.empty() && (n.back() == '\0' || n.back() == ' ')) n.pop_back();
+            matNames.push_back(n);
+        }
+        if (matNames.size() > 1 && lowerAscii(matNames.back()).find("atmosphere") != std::string::npos)
+            matNames.pop_back();
+        if (matNames.empty()) return false;
+        const int lonSeg = 32;
+        const int bands = static_cast<int>(matNames.size());
+        for (int band = 0; band < bands; ++band) {
+            uint32_t first = static_cast<uint32_t>(allIndices.size());
+            float th0 = 3.14159265358979f * static_cast<float>(band) / bands;
+            float th1 = 3.14159265358979f * static_cast<float>(band + 1) / bands;
+            auto posAt = [&](float th, float ph, float out[3]) {
+                out[0] = radius * std::sin(th) * std::cos(ph);
+                out[1] = radius * std::cos(th);
+                out[2] = radius * std::sin(th) * std::sin(ph);
+            };
+            for (int j = 0; j < lonSeg; ++j) {
+                float ph0 = 6.28318530718f * static_cast<float>(j) / lonSeg;
+                float ph1 = 6.28318530718f * static_cast<float>(j + 1) / lonSeg;
+                float q[4][3];
+                float uvs[3][2] = {
+                    {static_cast<float>(j) / lonSeg, static_cast<float>(band) / bands},
+                    {static_cast<float>(j + 1) / lonSeg, static_cast<float>(band) / bands},
+                    {static_cast<float>(j + 1) / lonSeg, static_cast<float>(band + 1) / bands},
+                };
+                float uv4[2] = {static_cast<float>(j) / lonSeg, static_cast<float>(band + 1) / bands};
+                posAt(th0, ph0, q[0]);
+                posAt(th0, ph1, q[1]);
+                posAt(th1, ph1, q[2]);
+                posAt(th1, ph0, q[3]);
+                // Two-sided faces (matches starfield approach); normals outward.
+                uint32_t tris[2][3] = {{0, 1, 2}, {0, 2, 3}};
+                for (int rev = 0; rev < 2; ++rev) {
+                    for (int t = 0; t < 2; ++t) {
+                        int order[3] = {static_cast<int>(tris[t][0]), static_cast<int>(tris[t][1]), static_cast<int>(tris[t][2])};
+                        if (rev) std::swap(order[1], order[2]);
+                        for (int k = 0; k < 3; ++k) {
+                            int qi = order[k];
+                            float p[3];
+                            std::memcpy(p, q[qi], sizeof(p));
+                            Vertex v{};
+                            v.pos[0] = p[0]; v.pos[1] = p[1]; v.pos[2] = p[2];
+                            float nl = std::sqrt(p[0]*p[0] + p[1]*p[1] + p[2]*p[2]);
+                            v.normal[0] = p[0] / nl; v.normal[1] = p[1] / nl; v.normal[2] = p[2] / nl;
+                            v.uv[0] = qi == 3 ? uv4[0] : uvs[qi][0];
+                            v.uv[1] = qi == 3 ? uv4[1] : uvs[qi][1];
+                            allVertices.push_back(v);
+                            allIndices.push_back(static_cast<uint32_t>(allVertices.size() - 1));
+                        }
+                    }
+                }
+            }
+            std::string mname = matNames[band];
+            size_t matSlot = assets.materialSlot(materialPaths, fldata::resourceId(mname), mname);
+            DrawCmd cmd{};
+            cmd.firstIndex = first;
+            cmd.indexCount = static_cast<uint32_t>(allIndices.size()) - first;
+            cmd.material = static_cast<uint32_t>(matSlot);
+            cmd.objectId = objectId;
+            if (cmd.indexCount > 0) outDraws.push_back(cmd);
+        }
+        stats.center[0] = stats.center[1] = stats.center[2] = 0.0f;
+        stats.radius = radius;
+        uint32_t tris = 0;
+        for (const auto& d : outDraws) tris += d.indexCount / 3;
+        stats.tris = tris;
+        LOGI("Appended sphere %s: radius=%.1f bands=%zu tris=%u", modelPath.c_str(), radius, matNames.size(), tris);
+        return !outDraws.empty();
+    } catch (const std::exception& e) {
+        LOGE("Sphere parse failed %s: %s", modelPath.c_str(), e.what());
+        return false;
+    }
+}
+
+bool appendModel(Renderer& r, AssetStore& assets, fldata::Vfs& vfs, const std::string& modelPath,
+                 const std::vector<std::string>& materialPaths, int objectId,
+                 std::vector<Vertex>& allVertices, std::vector<uint32_t>& allIndices,
+                 ModelStats& stats, std::vector<DrawCmd>& outDraws) {
+    const size_t vertStart = allVertices.size();
+    const size_t idxStart = allIndices.size();
+    if (lowerAscii(modelPath).size() >= 4 &&
+        lowerAscii(modelPath).substr(lowerAscii(modelPath).size() - 4) == ".sph") {
+        return appendSphereModel(assets, vfs, modelPath, materialPaths, objectId,
+                                 allVertices, allIndices, stats, outDraws);
+    }
+    std::string modelBytes, readError;
+    if (!vfs.readFile(modelPath, modelBytes, &readError)) {
+        std::string err = "Error: cannot open model " + modelPath + ": " + readError;
+        LOGE("%s", err.c_str());
+        return false;
+    }
+
+    try {
+        fldata::UtfDocument modelDoc = fldata::UtfDocument::parse(modelBytes);
+        fldata::Model model = fldata::parseModel(modelDoc);
 
         std::unordered_map<std::string, const fldata::Part*> partByObject;
         std::unordered_map<std::string, const fldata::Part*> partByFile;
@@ -1262,7 +1441,7 @@ bool appendModel(Renderer& r, fldata::Vfs& vfs, const std::string& modelPath,
         float bmax[3] = {-1e30f, -1e30f, -1e30f};
         size_t resolvedParts = 0;
         for (const auto& frag : model.fragments) {
-            if (frag.name.empty() || frag.part.levels.empty()) continue;
+            if (frag.part.levels.empty()) continue;
             const fldata::Part* part = nullptr;
             std::string fragKey = lowerAscii(frag.name);
             auto pfit = partByFile.find(fragKey);
@@ -1334,13 +1513,13 @@ bool appendModel(Renderer& r, fldata::Vfs& vfs, const std::string& modelPath,
                         bmax[a] = std::max(bmax[a], tp[a]);
                     }
                 }
-                size_t matSlot = materialSlotFor(draw.materialId, draw.materialName);
+                size_t matSlot = assets.materialSlot(materialPaths, draw.materialId, draw.materialName);
                 DrawCmd cmd{};
                 cmd.firstIndex = first;
                 cmd.indexCount = static_cast<uint32_t>(allIndices.size()) - first;
                 cmd.material = static_cast<uint32_t>(matSlot);
                 cmd.objectId = objectId;
-                if (cmd.indexCount > 0) r.draws.push_back(cmd);
+                if (cmd.indexCount > 0) outDraws.push_back(cmd);
             }
         }
         if (allVertices.size() == vertStart || allIndices.size() == idxStart) {
@@ -1361,7 +1540,6 @@ bool appendModel(Renderer& r, fldata::Vfs& vfs, const std::string& modelPath,
         stats.joints = model.compound ? model.compound->joints.size() : 0;
         stats.resolvedJoints = resolvedParts;
         stats.tris = static_cast<uint32_t>((allIndices.size() - idxStart) / 3);
-        stats.fmt = texLib.textures.empty() ? fldata::TextureFormat::Dxt1 : texLib.textures[0].format;
         LOGI("Appended model %s: tris=%u center=(%.1f,%.1f,%.1f) radius=%.1f",
              modelPath.c_str(), stats.tris, stats.center[0], stats.center[1], stats.center[2], stats.radius);
         return true;
@@ -1432,24 +1610,97 @@ void appendStarfield(Renderer& r, std::vector<Vertex>& allVertices,
 }
 
 bool loadScene(Renderer& r, fldata::Vfs& vfs,
-               const std::string& shipModel, const std::string& shipMat,
-               const std::string& stationModel, const std::string& stationMat) {
+                const std::string& shipModel, const std::string& shipMat) {
     std::vector<Vertex> allVertices;
     std::vector<uint32_t> allIndices;
+    AssetStore assets(r, vfs);
+    if (!assets.ok) {
+        setSceneInfo("Error: fallback texture upload failed");
+        return false;
+    }
     ModelStats ship{};
-    if (!appendModel(r, vfs, shipModel, shipMat, 0, allVertices, allIndices, ship)) return false;
-    ModelStats station{};
-    if (!stationModel.empty()) {
-        if (!appendModel(r, vfs, stationModel, stationMat, 1, allVertices, allIndices, station)) return false;
-    }
-    for (int a = 0; a < 3; ++a) {
-        r.center[a] = ship.center[a];
-        r.stationCenter[a] = station.center[a];
-    }
+    if (!appendModel(r, assets, vfs, shipModel, std::vector<std::string>{shipMat}, 0,
+                     allVertices, allIndices, ship, r.draws)) return false;
+    for (int a = 0; a < 3; ++a) r.center[a] = ship.center[a];
     r.radius = ship.radius;
-    r.stationRadius = station.radius;
     r.shipTris = ship.tris;
-    r.stationTris = station.tris;
+
+    size_t loadedObjects = 0;
+    size_t resolvedObjects = 0;
+    size_t uniqueModels = 0;
+    size_t systemDrawRefs = 0;
+    uint32_t systemTrisLoaded = 0;
+    std::string spawnName;
+    float spawnTarget[3] = {0, 0, 0};
+    std::vector<std::string> loadErrors;
+
+    fldata::SystemDefinition def;
+    std::string sysErr;
+    bool sysOk = fldata::loadSystem(vfs, "Li01", def, &sysErr);
+    if (!sysOk) {
+        loadErrors.push_back("Li01: " + sysErr);
+    } else {
+        loadErrors = def.failures;
+        struct LoadedModel {
+            bool attempted = false;
+            bool ok = false;
+            std::vector<DrawCmd> draws;
+            ModelStats stats;
+        };
+        std::unordered_map<std::string, LoadedModel> models;
+        models.reserve(40);
+        for (const fldata::SystemObject& obj : def.objects) {
+            if (!obj.resolved) continue;
+            ++resolvedObjects;
+            std::string key = obj.modelPath;
+            for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            LoadedModel& lm = models[key];
+            if (!lm.attempted) {
+                lm.attempted = true;
+                lm.ok = appendModel(r, assets, vfs, obj.modelPath, obj.materialLibraries, 3,
+                                    allVertices, allIndices, lm.stats, lm.draws);
+                if (lm.ok) ++uniqueModels;
+            }
+            if (!lm.ok) {
+                loadErrors.push_back(obj.nickname + ": model load failed (" + obj.modelPath + ")");
+                continue;
+            }
+            SystemInstance inst{};
+            float model[16];
+            float rot[9];
+            fldata::objectModelMatrix(obj, model, rot);
+            std::memcpy(inst.model, model, sizeof(inst.model));
+            std::memcpy(inst.rot, rot, sizeof(inst.rot));
+            for (int a = 0; a < 3; ++a) {
+                inst.center[a] = rot[a * 3 + 0] * lm.stats.center[0] +
+                                 rot[a * 3 + 1] * lm.stats.center[1] +
+                                 rot[a * 3 + 2] * lm.stats.center[2] + obj.pos[a];
+            }
+            inst.radius = lm.stats.radius;
+            uint32_t instIdx = static_cast<uint32_t>(r.instances.size());
+            r.instances.push_back(inst);
+            for (const DrawCmd& t : lm.draws) {
+                DrawCmd d = t;
+                d.objectId = 3;
+                d.instance = instIdx;
+                r.draws.push_back(d);
+                ++systemDrawRefs;
+            }
+            SystemObjectInfo info{};
+            info.nickname = obj.nickname;
+            for (int a = 0; a < 3; ++a) info.pos[a] = inst.center[a];
+            info.radius = inst.radius;
+            r.systemObjects.push_back(info);
+            systemTrisLoaded += lm.stats.tris;
+            ++loadedObjects;
+            if (obj.nickname == "Li01_08") {
+                spawnName = obj.nickname;
+                for (int a = 0; a < 3; ++a) spawnTarget[a] = obj.pos[a];
+            }
+        }
+    }
+    r.systemTrisLoaded = systemTrisLoaded;
+
     appendStarfield(r, allVertices, allIndices);
     uint32_t totalTris = static_cast<uint32_t>(allIndices.size() / 3);
     if (!createHostBuffer(r, r.vertexBuffer, r.vertexMemory, allVertices.data(),
@@ -1464,15 +1715,38 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs,
     }
     r.indexCount = static_cast<uint32_t>(allIndices.size());
     r.modelLoaded = true;
-    char info[768];
+
+    // Spawn 2400 m in front (+Z) of Manhattan (Li01_08), facing -Z at the station.
+    {
+        std::lock_guard<std::mutex> lock(g_flightMutex);
+        g_flight.pos[0] = spawnTarget[0];
+        g_flight.pos[1] = spawnTarget[1] + 300.0f;
+        g_flight.pos[2] = spawnTarget[2] + 2400.0f;
+        g_flight.yaw = 0.0f;
+        g_flight.pitch = 0.0f;
+        g_flight.roll = 0.0f;
+        g_flight.speed = 0.0f;
+    }
+
+    size_t totalObjects = sysOk ? static_cast<size_t>(def.totalObjectSections) : 0;
+    std::string failText;
+    for (size_t i = 0; i < loadErrors.size() && i < 4; ++i) {
+        if (i) failText += "; ";
+        failText += loadErrors[i];
+    }
+    if (loadErrors.size() > 4) failText += "; ...";
+    char info[1024];
     std::snprintf(info, sizeof(info),
-                  "Scene loaded: ship %s (parts=%zu joints=%zu, %u tris) | station %s (%u tris, r=%.1f m) | stars=%d | total=%u tris draws=%zu mats=%zu tex=%zu | %ux%u",
-                  shipModel.substr(shipModel.find_last_of('/') + 1).c_str(), ship.parts, ship.joints,
-                  ship.tris, stationModel.substr(stationModel.find_last_of('/') + 1).c_str(),
-                  station.tris, station.radius, kStarCount, totalTris, r.draws.size(),
-                  r.materials.size(), r.textures.size(), r.extent.width, r.extent.height);
+                  "Li01: loaded %zu/%zu objects (resolved %zu, failures=%zu%s%s) | models=%zu draws=%zu (%zu sys refs) tris=%u (sys %u) | ship %u tris | stars=%d | mats=%zu tex=%zu (%.1f MB) | drawsTotal=%zu geo=%u | %ux%u",
+                  loadedObjects, totalObjects, resolvedObjects, loadErrors.size(),
+                  failText.empty() ? "" : " [", failText.empty() ? "" : (failText + "]").c_str(),
+                  uniqueModels, r.draws.size(), systemDrawRefs, totalTris, systemTrisLoaded,
+                  ship.tris, kStarCount, r.materials.size(), r.textures.size(),
+                  static_cast<double>(r.textureBytes) / (1024.0 * 1024.0),
+                  r.draws.size(), r.indexCount, r.extent.width, r.extent.height);
     LOGI("%s", info);
-    setSceneInfo(std::string(info) + "\npath: " + shipModel);
+    LOGI("spawn: near %s at (%.0f, %.0f, %.0f)", spawnName.c_str(), spawnTarget[0], spawnTarget[1], spawnTarget[2]);
+    setSceneInfo(info);
     return true;
 }
 
@@ -1593,16 +1867,13 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                            st.pos[2] + fwd[2] * 60.0f};
         const float up[3] = {0.0f, 1.0f, 0.0f};
         float proj[16], view[16], vpMat[16], viewRot[16], starVP[16];
-        mat4Perspective(proj, 0.9f, aspect, 0.2f, 8000.0f);
+        mat4Perspective(proj, 0.9f, aspect, kNearPlane, kFarPlane);
         mat4LookAt(view, eye, target, up);
         mat4Mul(vpMat, proj, view);
         std::memcpy(viewRot, view, sizeof(viewRot));
         viewRot[12] = viewRot[13] = viewRot[14] = 0.0f;
         mat4Mul(starVP, proj, viewRot);
 
-        float stationModel[16];
-        mat4Identity(stationModel);
-        for (int a = 0; a < 3; ++a) stationModel[12 + a] = kStationPos[a] - r.stationCenter[a];
         float shipModel[16];
         mat4Identity(shipModel);
         for (int c = 0; c < 3; ++c) {
@@ -1614,20 +1885,41 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
             float rc = basis[a][0] * r.center[0] + basis[a][1] * r.center[1] + basis[a][2] * r.center[2];
             shipModel[12 + a] = st.pos[a] - rc;
         }
-        float shipMvp[16], stationMvp[16];
+        float shipMvp[16];
         mat4Mul(shipMvp, vpMat, shipModel);
-        mat4Mul(stationMvp, vpMat, stationModel);
 
         static int flightInfoTick = 0;
+        static int fpsFrames = 0;
+        static auto fpsLast = std::chrono::steady_clock::now();
+        static float hudFps = 0.0f;
+        ++fpsFrames;
+        {
+            auto now = std::chrono::steady_clock::now();
+            float elapsed = std::chrono::duration<float>(now - fpsLast).count();
+            if (elapsed >= 0.5f) {
+                hudFps = static_cast<float>(fpsFrames) / elapsed;
+                fpsFrames = 0;
+                fpsLast = now;
+            }
+        }
         ++flightInfoTick;
         if (flightInfoTick % 20 == 0) {
-            char fi[256];
+            const char* nearName = "none";
+            float nearDist = -1.0f;
+            for (const SystemObjectInfo& o : r.systemObjects) {
+                float dx = o.pos[0] - st.pos[0], dy = o.pos[1] - st.pos[1], dz = o.pos[2] - st.pos[2];
+                float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (d < nearDist || nearDist < 0.0f) {
+                    nearDist = d;
+                    nearName = o.nickname.c_str();
+                }
+            }
+            char fi[320];
             std::snprintf(fi, sizeof(fi),
-                          "Flight: speed=%.0f m/s pos=(%.0f, %.0f, %.0f) yaw=%.2f pitch=%.2f roll=%.2f | station dist=%.0f m",
+                          "Flight: speed=%.0f m/s pos=(%.0f, %.0f, %.0f) yaw=%.2f pitch=%.2f roll=%.2f | nearest %s %.0f m | fps=%.0f draws=%u tris=%u",
                           st.speed, st.pos[0], st.pos[1], st.pos[2], st.yaw, st.pitch, st.roll,
-                          std::sqrt((st.pos[0] - kStationPos[0]) * (st.pos[0] - kStationPos[0]) +
-                                    (st.pos[1] - kStationPos[1]) * (st.pos[1] - kStationPos[1]) +
-                                    (st.pos[2] - kStationPos[2]) * (st.pos[2] - kStationPos[2])));
+                          nearName, nearDist < 0.0f ? 0.0f : nearDist, hudFps,
+                          r.drawnCalls, r.drawnTris);
             std::lock_guard<std::mutex> lock(g_infoMutex);
             g_flightInfo = fi;
         }
@@ -1640,10 +1932,34 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         vkCmdBindVertexBuffers(r.commandBuffer, 0, 1, &r.vertexBuffer, &zero);
         vkCmdBindIndexBuffer(r.commandBuffer, r.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
         uint32_t boundMaterial = UINT32_MAX;
+        uint32_t drawnCalls = 0;
+        uint32_t drawnTris = 0;
         for (int pass = 0; pass < 2; ++pass) {
             for (const DrawCmd& d : r.draws) {
                 if ((d.objectId == 2) != (pass == 0)) continue;
                 if (d.material >= r.materials.size()) continue;
+                const SystemInstance* inst = nullptr;
+                if (d.objectId == 3) {
+                    if (d.instance >= r.instances.size()) continue;
+                    inst = &r.instances[d.instance];
+                    float dx = inst->center[0] - eye[0], dy = inst->center[1] - eye[1], dz = inst->center[2] - eye[2];
+                    float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    if (dist - inst->radius > kFarPlane) continue;
+                    // Clip-space sphere test against the perspective frustum planes.
+                    float cx = vpMat[0] * inst->center[0] + vpMat[4] * inst->center[1] + vpMat[8] * inst->center[2] + vpMat[12];
+                    float cy = vpMat[1] * inst->center[0] + vpMat[5] * inst->center[1] + vpMat[9] * inst->center[2] + vpMat[13];
+                    float cz = vpMat[2] * inst->center[0] + vpMat[6] * inst->center[1] + vpMat[10] * inst->center[2] + vpMat[14];
+                    float cw = vpMat[3] * inst->center[0] + vpMat[7] * inst->center[1] + vpMat[11] * inst->center[2] + vpMat[15];
+                    float sx = std::sqrt(vpMat[0] * vpMat[0] + vpMat[4] * vpMat[4] + vpMat[8] * vpMat[8]);
+                    float sy = std::sqrt(vpMat[1] * vpMat[1] + vpMat[5] * vpMat[5] + vpMat[9] * vpMat[9]);
+                    float sz = std::sqrt(vpMat[2] * vpMat[2] + vpMat[6] * vpMat[6] + vpMat[10] * vpMat[10]);
+                    float sw = std::sqrt(vpMat[3] * vpMat[3] + vpMat[7] * vpMat[7] + vpMat[11] * vpMat[11]);
+                    float r = inst->radius;
+                    if (cw + r * sw < 0.0f) continue;
+                    if (cx - r * sx > cw + r * sw || cx + r * sx < -cw - r * sw) continue;
+                    if (cy - r * sy > cw + r * sw || cy + r * sy < -cw - r * sw) continue;
+                    if (cz - r * sz > cw + r * sw || cz + r * sz < -r * sw) continue;
+                }
                 const GpuMaterial& m = r.materials[d.material];
                 if (d.material != boundMaterial) {
                     vkCmdBindDescriptorSets(r.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -1655,9 +1971,15 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                 if (d.objectId == 2) {
                     std::memcpy(pc.mvp, starVP, sizeof(pc.mvp));
                     pc.n0[0] = pc.n1[1] = pc.n2[2] = 1.0f;
-                } else if (d.objectId == 1) {
-                    std::memcpy(pc.mvp, stationMvp, sizeof(pc.mvp));
-                    pc.n0[0] = pc.n1[1] = pc.n2[2] = 1.0f;
+                } else if (d.objectId == 3) {
+                    float mvp[16];
+                    mat4Mul(mvp, vpMat, inst->model);
+                    std::memcpy(pc.mvp, mvp, sizeof(pc.mvp));
+                    for (int k = 0; k < 3; ++k) {
+                        pc.n0[k] = inst->rot[0 * 3 + k];
+                        pc.n1[k] = inst->rot[1 * 3 + k];
+                        pc.n2[k] = inst->rot[2 * 3 + k];
+                    }
                 } else {
                     std::memcpy(pc.mvp, shipMvp, sizeof(pc.mvp));
                     for (int k = 0; k < 3; ++k) {
@@ -1671,8 +1993,12 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                    0, sizeof(pc), &pc);
                 vkCmdDrawIndexed(r.commandBuffer, d.indexCount, 1, d.firstIndex, 0, 0);
+                ++drawnCalls;
+                drawnTris += d.indexCount / 3;
             }
         }
+        r.drawnCalls = drawnCalls;
+        r.drawnTris = drawnTris;
     }
 
     vkCmdEndRenderPass(r.commandBuffer);
@@ -1712,9 +2038,10 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
     g_frameCount.fetch_add(1);
     ++frame;
     if (frame == 1) {
-        LOGI("FIRST FRAME presented: extent %ux%u draws=%zu indices=%u textures=%zu modelLoaded=%d",
+        LOGI("FIRST FRAME presented: extent %ux%u draws=%zu indices=%u textures=%zu modelLoaded=%d objects=%zu instances=%zu materials=%zu",
              r.extent.width, r.extent.height, r.draws.size(), r.indexCount,
-             r.textures.size(), r.modelLoaded ? 1 : 0);
+             r.textures.size(), r.modelLoaded ? 1 : 0, r.systemObjects.size(),
+             r.instances.size(), r.materials.size());
     }
     if (frame == 1 || frame % 120 == 0) {
         LOGI("Presented frame %llu (extent %ux%u)",
@@ -1809,9 +2136,7 @@ void renderThread(ANativeWindow* window) {
             if (vfs.empty()) {
                 setSceneInfo("Error: no imported Freelancer data");
             } else {
-                loadScene(r, vfs, modelPath, materialPath,
-                           absoluteOverride ? "" : "DATA/SOLAR/DOCKABLE/trading_outpost_lod.cmp",
-                           absoluteOverride ? "" : "DATA/SOLAR/solar_mat_dockable02.mat");
+                loadScene(r, vfs, modelPath, materialPath);
             }
         }
     }

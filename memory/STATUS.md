@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0012 flyable space scene verified)
+Last updated: 2026-12-28 (TASK-0013 Li01 system load verified)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
@@ -61,6 +61,8 @@ M0 — Environment, asset inventory, architecture decision.
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 - **VERIFIED** — TASK-0012 flyable space scene (GitHub Issue #12): `loadScene()` renders `bw_fighter.cmp` (622 tris) + real station `trading_outpost_lod.cmp` (5402 tris, r=260.6 m) + 900 procedural stars (1800 tris) = 7,824 tris / 54 draws / 14 textures; scene load and first-frame logs confirm on SM-S908E at 2115x1080. Touch controls steer (left drag) and throttle (right drag); flight telemetry confirms speed 30→103 m/s and yaw/pitch/roll steering in flight. Fixed-timestep 1/120 s flight model in `engine/fldata/include/fldata/flight.h` with host CTest `flight_test`; CTest 6/6 passed. Measured 360 frames / 6.003 s ≈ 60.0 fps; screenshots `reports/evidence/session12-initial.png`, `session12-throttle.png`, `session12-turn.png`; report `reports/SESSION-0012.md`. Home/relaunch lifecycle and 2115x1080 landscape extent re-verified; explicit lock/unlock not re-run. GitHub Actions run filled in below.
+
+- **VERIFIED** — TASK-0013 load Li01 system (GitHub Issue #13): new `fldata::loadSystem()` resolves `DATA/UNIVERSE/universe.ini` `[System] nickname=Li01` -> `DATA/UNIVERSE/Systems/Li01/Li01.ini`, parses 140/140 `[Object]` entries (0 archetype failures), resolves archetypes through `solararch.ini`/`shiparch.ini` to 32 unique models/25 material libraries, and builds 168 materials / 109 uploaded textures (14.4 MB RGBA) shared via `AssetStore`; Li01 renders at true positions with per-object transforms, LOD0, sphere `.sph` planets/sun, near=5 / far=300,000, frustum+distance culling, 900 procedural stars, and spawn near `Li01_08` (Manhattan station) at `(-35763,300,-23050)`. Unresolved material names `none` and `badlandshazardobject` fall back white; no crashes. Host CTest 7/7 passed including synthetic `system_test`; APK arm64-v8a. Device SM-S908E: loaded stats `140/140 objects, models=32 draws=1167 (1151 sys refs) tris=44614 (sys 232340) mats=168 tex=109`, spawn culled 180 draws/23,508 tris, PSS 214,541 KB, 600 frames/10.004 s = 59.98 fps, throttle flight 0->160 m/s approaching station (nearest 2,548->639 m), screenshots `reports/evidence/session13-spawn.png`, `reports/evidence/session13-approach.png`, HOME/relaunch lifecycle verified (`reports/SESSION-0013.md`). GitHub Actions run FILLED_AFTER_PUSH.
 
 ## Next task
 Await next brief from reviewer. Device keyguard is cleared; remaining pending checks are the SAF picker/import/relaunch checks for TASK-0009 listed in `reports/SESSION-0009.md`. Architecture decision in `memory/DECISIONS.md` remains open.

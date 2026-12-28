@@ -34,3 +34,22 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
 - Build host: Termux on-device vs GitHub Actions (Actions is the fallback
   and free; Termux proof is desirable, not blocking).
 - Licence for original code in this repo.
+
+## TASK-0013 — Li01 system scene (2026-12-28)
+- System resolution: `universe.ini` `[System] nickname` -> `file` relative to
+  `DATA/UNIVERSE/`; archetypes resolved `solararch.ini` then `shiparch.ini`;
+  all paths normalized relative to imported data root. No Li01-only path
+  hardcoding beyond the spawn system/target choice.
+- Geometry sharing: one unique-model template per model path; per-object
+  instances stored as transforms and expanded into draw records sharing
+  vertex/index buffer ranges. Materials/textures shared in an `AssetStore`
+  keyed by library path + material/texture identity.
+- Depth/culling: near 5 / far 300,000 units (Li01 span ~230k diagonal),
+  D32 depth candidate, per-frame frustum sphere cull + distance reject.
+- LOD: LOD0 only (existing geometry extraction's first level); distance LOD
+  switching deferred. `.sph` planets/sun are generated UV spheres from the
+  retail `Radius`/`Sides`/`M*` leaves; sun/hazard materials with unresolved
+  names use a white fallback.
+- Sky remains procedural starfield; system starsphere deferred.
+- Spawn choice for Li01: near `Li01_08` Manhattan station, offset
+  `(0, 300, 2400)` from its position, facing -Z.
