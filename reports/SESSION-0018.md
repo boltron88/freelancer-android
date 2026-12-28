@@ -122,4 +122,7 @@ Corruption test log:
 - `memory/STATUS.md`, `memory/FEATURES.md`
 
 ## GitHub Actions
-- **PENDING** — Final commit run to be recorded after push.
+- **VERIFIED** — Run `52400758574` on commit `d77400c` (`TASK-0018:
+  commodity trading, credits, save persistence`): `host-tests` passed
+  (`12/12` CTest including `trade_test`) and `build` passed (debug APK +
+  artifact upload), conclusion `success`.
