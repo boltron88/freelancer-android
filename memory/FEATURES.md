@@ -42,9 +42,15 @@ commodities, factions, missions) with verified/total per category.
        `session-0011-li-elite-landscape.png`) VERIFIED TASK-0011; lock/unlock
        resume and isolated notification-shade check VERIFIED TASK-0011; SAF
        import UI device test IMPLEMENTED-UNVERIFIED (keyguard blocker cleared,
-       not rerun); animated/palette textures, ship picker, touch controls and
-       general ship animation NOT-STARTED)
+       not rerun); TASK-0012 flyable space scene VERIFIED on SM-S908E: ship +
+       real station `trading_outpost_lod.cmp` + 900-star starfield,
+       7,824 tris/54 draws, measured ~60 fps, touch steer+throttle with live
+       telemetry (`reports/SESSION-0012.md`, `reports/evidence/session12-*.png`);
+       fixed-timestep flight math unit-tested (CTest 6/6); animated/palette
+       textures, ship picker and general ship animation NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
+      (touch flight VERIFIED TASK-0012; orbit/picker NOT-STARTED; diagnostics
+       log IMPLEMENTED-UNVERIFIED)
 
 ## Front end
 - [ ] Intro, main menu, new/load game, options, credits, pause,

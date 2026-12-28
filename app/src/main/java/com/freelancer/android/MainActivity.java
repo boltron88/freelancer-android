@@ -14,6 +14,7 @@ import android.os.StatFs;
 import android.provider.DocumentsContract;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -83,7 +84,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (scene == null || scene.isEmpty()) {
                 scene = "Scene loading...";
             }
-            overlay.setText(info + "\n" + scene + "\nframes: " + frames
+            String flight = nativeGetFlightInfo();
+            overlay.setText(info + "\n" + scene + "\n"
+                    + (flight == null ? "" : flight + "\n")
+                    + "Touch: left drag steer, right drag throttle\n"
+                    + "frames: " + frames
                     + String.format(Locale.US, "  fps: %.1f", fps));
             handler.postDelayed(this, 500);
         }
@@ -159,6 +164,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                             FrameLayout.LayoutParams.MATCH_PARENT,
                             FrameLayout.LayoutParams.MATCH_PARENT));
             overlay.setText("Vulkan starting...");
+            surfaceView.setOnTouchListener(new FlightTouchListener());
             setContentView(root);
             surfaceView.getHolder().addCallback(this);
         } else {
@@ -493,6 +499,59 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         nativeSurfaceDestroyed();
     }
 
+    private final class FlightTouchListener implements android.view.View.OnTouchListener {
+        private int steerId = -1;
+        private int throttleId = -1;
+        private float steerStartX;
+        private float steerStartY;
+        private float throttleStartY;
+
+        @Override
+        public boolean onTouch(android.view.View v, MotionEvent e) {
+            int w = v.getWidth();
+            int h = v.getHeight();
+            int action = e.getActionMasked();
+            int actionIndex = e.getActionIndex();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                int id = e.getPointerId(actionIndex);
+                if (e.getX(actionIndex) > w * 0.68f && throttleId < 0) {
+                    throttleId = id;
+                    throttleStartY = e.getY(actionIndex);
+                } else if (steerId < 0) {
+                    steerId = id;
+                    steerStartX = e.getX(actionIndex);
+                    steerStartY = e.getY(actionIndex);
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                int id = e.getPointerId(actionIndex);
+                if (action == MotionEvent.ACTION_CANCEL) {
+                    steerId = -1;
+                    throttleId = -1;
+                } else {
+                    if (id == steerId) steerId = -1;
+                    if (id == throttleId) throttleId = -1;
+                }
+            }
+            float steerX = 0f, steerY = 0f, throttle = 0f;
+            for (int i = 0; i < e.getPointerCount(); ++i) {
+                int id = e.getPointerId(i);
+                if (id == steerId) {
+                    steerX = clamp((e.getX(i) - steerStartX) / (w * 0.18f));
+                    steerY = clamp((steerStartY - e.getY(i)) / (h * 0.22f));
+                } else if (id == throttleId) {
+                    throttle = clamp((throttleStartY - e.getY(i)) / (h * 0.25f));
+                }
+            }
+            nativeSetInput(steerX, steerY, throttle);
+            return true;
+        }
+
+        private float clamp(float v) {
+            return Math.max(-1f, Math.min(1f, v));
+        }
+    }
+
     private static native void nativeSurfaceCreated(Surface surface, int width, int height);
     private static native void nativeSurfaceChanged(int width, int height);
     private static native void nativeSurfaceDestroyed();
@@ -500,6 +559,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native String nativeGetSceneInfo();
     private static native long nativeGetFrameCount();
     private static native void nativeSetAssetPaths(String modelPath, String materialPath);
+    private static native void nativeSetInput(float steerX, float steerY, float throttle);
+    private static native String nativeGetFlightInfo();
     private static native void nativeSetImportRoot(String importRoot);
     private static native String nativeValidateImport(String rootPath);
 }

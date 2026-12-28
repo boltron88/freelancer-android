@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0011 ship orientation, lock/unlock + shade verified)
+Last updated: 2026-12-28 (TASK-0012 flyable space scene verified)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
@@ -59,6 +59,8 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0006 `./gradlew assembleDebug` exit 0, `BUILD SUCCESSFUL in 1m 12s`; arm64-v8a `fldata` object `geometry.cpp.o` and `libfldata.a` built.
 - **VERIFIED** — GitHub Actions run `52200587897` on TASK-0006 commit `9dff0a1`: `host-tests` job passed in 26s (CMake configure/build/CTest) and `build` job passed in 1m 9s (debug APK + artifact upload).
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
+
+- **VERIFIED** — TASK-0012 flyable space scene (GitHub Issue #12): `loadScene()` renders `bw_fighter.cmp` (622 tris) + real station `trading_outpost_lod.cmp` (5402 tris, r=260.6 m) + 900 procedural stars (1800 tris) = 7,824 tris / 54 draws / 14 textures; scene load and first-frame logs confirm on SM-S908E at 2115x1080. Touch controls steer (left drag) and throttle (right drag); flight telemetry confirms speed 30→103 m/s and yaw/pitch/roll steering in flight. Fixed-timestep 1/120 s flight model in `engine/fldata/include/fldata/flight.h` with host CTest `flight_test`; CTest 6/6 passed. Measured 360 frames / 6.003 s ≈ 60.0 fps; screenshots `reports/evidence/session12-initial.png`, `session12-throttle.png`, `session12-turn.png`; report `reports/SESSION-0012.md`. Home/relaunch lifecycle and 2115x1080 landscape extent re-verified; explicit lock/unlock not re-run. GitHub Actions run filled in below.
 
 ## Next task
 Await next brief from reviewer. Device keyguard is cleared; remaining pending checks are the SAF picker/import/relaunch checks for TASK-0009 listed in `reports/SESSION-0009.md`. Architecture decision in `memory/DECISIONS.md` remains open.
