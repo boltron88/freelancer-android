@@ -15,6 +15,10 @@ struct SystemObject {
     std::string nickname;
     std::string archetype;
     std::string archetypeType;
+    std::string base;
+    int idsName = 0;
+    // Dockable = archetype type STATION with a berth/moor docking_sphere.
+    bool dockable = false;
     float pos[3] = {0.0f, 0.0f, 0.0f};
     float rotate[3] = {0.0f, 0.0f, 0.0f};
     bool hasRotate = false;

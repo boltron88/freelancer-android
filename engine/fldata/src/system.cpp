@@ -100,6 +100,7 @@ struct ArchetypeDef {
     std::vector<std::string> materialRaw;
     float solarRadius = 0.0f;
     bool hasRadius = false;
+    bool dockable = false;
 };
 
 using ArchetypeMap = std::unordered_map<std::string, ArchetypeDef>;
@@ -117,6 +118,7 @@ bool loadArchetypeFile(Vfs& vfs, const char* path, const std::string& sectionNam
         ArchetypeDef def;
         def.type = entryString(sec, "type");
         def.modelRaw = entryString(sec, "DA_archetype");
+        bool hasDockMount = false;
         for (const IniEntry& e : sec.entries) {
             std::string k = lowerAscii(e.key);
             if (k == "material_library") {
@@ -128,8 +130,13 @@ bool loadArchetypeFile(Vfs& vfs, const char* path, const std::string& sectionNam
                     def.solarRadius = r;
                     def.hasRadius = true;
                 }
+            } else if (k == "docking_sphere") {
+                std::string v = lowerAscii(trim(e.value));
+                std::string kind = trim(v.substr(0, v.find(',')));
+                if (kind == "berth" || kind.rfind("moor", 0) == 0) hasDockMount = true;
             }
         }
+        def.dockable = lowerAscii(trim(def.type)) == "station" && hasDockMount;
         out[lowerAscii(nickname)] = def;
     }
     return true;
@@ -223,6 +230,11 @@ bool loadSystem(Vfs& vfs, const std::string& nickname, SystemDefinition& out,
         SystemObject obj;
         obj.nickname = entryString(sec, "nickname");
         obj.archetype = entryString(sec, "Archetype");
+        obj.base = entryString(sec, "base");
+        if (const IniEntry* ids = findEntry(sec, "ids_name")) {
+            unsigned id = 0;
+            if (parseUint(*ids, id)) obj.idsName = static_cast<int>(id);
+        }
         if (obj.nickname.empty()) obj.nickname = "(unnamed)";
         bool okPos = entryFloats(sec, "pos", obj.pos, 3);
         obj.hasRotate = entryFloats(sec, "rotate", obj.rotate, 3);
@@ -241,6 +253,7 @@ bool loadSystem(Vfs& vfs, const std::string& nickname, SystemDefinition& out,
                 const ArchetypeDef& a = it->second;
                 obj.archetypeType = a.type;
                 obj.solarRadius = a.solarRadius;
+                obj.dockable = a.dockable;
                 if (a.modelRaw.empty()) {
                     obj.error = "archetype has no DA_archetype: " + obj.archetype;
                 } else {

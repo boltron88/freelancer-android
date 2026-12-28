@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
 
+#include "fldata/docking.h"
 #include "fldata/flight.h"
 #include "fldata/geometry.h"
 #include "fldata/ini.h"
@@ -51,6 +52,16 @@ std::string g_materialPath;
 std::string g_importRoot;
 std::mutex g_flightMutex;
 fldata::flight::State g_flight;
+fldata::docking::State g_dock;
+int g_targetIndex = -1;
+std::atomic<bool> g_cmdTarget{false};
+std::atomic<bool> g_cmdDock{false};
+std::atomic<bool> g_cmdLaunch{false};
+std::string g_targetInfo;
+std::string g_baseInfo;
+float g_targetScreen[5] = {0, 0, 0, 0, 0};
+int g_dockPhase = 0;
+constexpr float kDockSurfaceRange = 500.0f;
 std::atomic<float> g_inputSteerX{0.0f};
 std::atomic<float> g_inputSteerY{0.0f};
 std::atomic<float> g_inputThrottle{0.0f};
@@ -147,6 +158,11 @@ struct SystemInstance {
 
 struct SystemObjectInfo {
     std::string nickname;
+    std::string archetype;
+    std::string archetypeType;
+    std::string base;
+    int idsName = 0;
+    bool dockable = false;
     float pos[3] = {0, 0, 0};
     float radius = 1.0f;
 };
@@ -1688,6 +1704,11 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs,
             }
             SystemObjectInfo info{};
             info.nickname = obj.nickname;
+            info.archetype = obj.archetype;
+            info.archetypeType = obj.archetypeType;
+            info.base = obj.base;
+            info.idsName = obj.idsName;
+            info.dockable = obj.dockable;
             for (int a = 0; a < 3; ++a) info.pos[a] = inst.center[a];
             info.radius = inst.radius;
             r.systemObjects.push_back(info);
@@ -1726,6 +1747,8 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs,
         g_flight.pitch = 0.0f;
         g_flight.roll = 0.0f;
         g_flight.speed = 0.0f;
+        g_dock = fldata::docking::State{};
+        g_targetIndex = -1;
     }
 
     size_t totalObjects = sysOk ? static_cast<size_t>(def.totalObjectSections) : 0;
@@ -1870,6 +1893,40 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         mat4Perspective(proj, 0.9f, aspect, kNearPlane, kFarPlane);
         mat4LookAt(view, eye, target, up);
         mat4Mul(vpMat, proj, view);
+        {
+            fldata::docking::State dockSnap;
+            int targetIdx = -1;
+            {
+                std::lock_guard<std::mutex> lock(g_flightMutex);
+                dockSnap = g_dock;
+                targetIdx = g_targetIndex;
+            }
+            int shownIdx = (dockSnap.phase != fldata::docking::Phase::Free && dockSnap.dockedIndex >= 0)
+                               ? dockSnap.dockedIndex
+                               : targetIdx;
+            float out[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            if (shownIdx >= 0 && shownIdx < static_cast<int>(r.systemObjects.size())) {
+                const auto& o = r.systemObjects[shownIdx];
+                out[0] = 1.0f;
+                float dx = o.pos[0] - st.pos[0];
+                float dy = o.pos[1] - st.pos[1];
+                float dz = o.pos[2] - st.pos[2];
+                out[4] = std::sqrt(dx * dx + dy * dy + dz * dz);
+                float cx = vpMat[0] * o.pos[0] + vpMat[4] * o.pos[1] + vpMat[8] * o.pos[2] + vpMat[12];
+                float cy = vpMat[1] * o.pos[0] + vpMat[5] * o.pos[1] + vpMat[9] * o.pos[2] + vpMat[13];
+                float cw = vpMat[3] * o.pos[0] + vpMat[7] * o.pos[1] + vpMat[11] * o.pos[2] + vpMat[15];
+                if (cw > kNearPlane) {
+                    float nx = (cx / cw) * 0.5f + 0.5f;
+                    float ny = (cy / cw) * 0.5f + 0.5f;
+                    out[2] = nx;
+                    out[3] = ny;
+                    if (nx >= 0.0f && nx <= 1.0f && ny >= 0.0f && ny <= 1.0f) out[1] = 1.0f;
+                }
+            }
+            std::lock_guard<std::mutex> lock(g_infoMutex);
+            std::memcpy(g_targetScreen, out, sizeof(out));
+            g_dockPhase = static_cast<int>(dockSnap.phase);
+        }
         std::memcpy(viewRot, view, sizeof(viewRot));
         viewRot[12] = viewRot[13] = viewRot[14] = 0.0f;
         mat4Mul(starVP, proj, viewRot);
@@ -1922,6 +1979,55 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                           r.drawnCalls, r.drawnTris);
             std::lock_guard<std::mutex> lock(g_infoMutex);
             g_flightInfo = fi;
+        }
+        if (flightInfoTick % 20 == 0) {
+            fldata::docking::State dockSnap;
+            int targetIdx = -1;
+            {
+                std::lock_guard<std::mutex> lock(g_flightMutex);
+                dockSnap = g_dock;
+                targetIdx = g_targetIndex;
+            }
+            int shownIdx = (dockSnap.phase != fldata::docking::Phase::Free && dockSnap.dockedIndex >= 0)
+                               ? dockSnap.dockedIndex
+                               : targetIdx;
+            std::string targetInfo;
+            std::string baseInfo;
+            if (shownIdx >= 0 && shownIdx < static_cast<int>(r.systemObjects.size())) {
+                const auto& o = r.systemObjects[shownIdx];
+                float dx = o.pos[0] - st.pos[0];
+                float dy = o.pos[1] - st.pos[1];
+                float dz = o.pos[2] - st.pos[2];
+                float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+                float surface = std::max(0.0f, dist - o.radius);
+                bool inRange = surface <= kDockSurfaceRange;
+                char tbuf[512];
+                std::snprintf(tbuf, sizeof(tbuf),
+                              "Target: %s [%s/%s] base=%s ids_name=%d dockable=%s range=%.0f m "
+                              "hull=%.0f m inDockRange=%s (<=%.0f m) | phase=%s",
+                              o.nickname.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
+                              o.base.empty() ? "(none)" : o.base.c_str(), o.idsName,
+                              o.dockable ? "YES" : "NO", dist, surface, inRange ? "YES" : "NO",
+                              kDockSurfaceRange, fldata::docking::phaseName(dockSnap.phase));
+                targetInfo = tbuf;
+                if (dockSnap.phase == fldata::docking::Phase::Docked) {
+                    char bbuf[512];
+                    std::snprintf(bbuf, sizeof(bbuf),
+                                  "BASE: %s\nStation: %s\nArchetype: %s (%s)\nids_name: %d\n\n"
+                                  "Stub base screen - trading, NPCs, missions and rooms are out of scope.\n"
+                                  "Tap LAUNCH to return to space.",
+                                  o.base.empty() ? o.nickname.c_str() : o.base.c_str(),
+                                  o.nickname.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
+                                  o.idsName);
+                    baseInfo = bbuf;
+                }
+            } else {
+                targetInfo = std::string("Target: none (tap TARGET) | phase=") +
+                             fldata::docking::phaseName(dockSnap.phase);
+            }
+            std::lock_guard<std::mutex> lock(g_infoMutex);
+            g_targetInfo = targetInfo;
+            g_baseInfo = baseInfo;
         }
         if (flightInfoTick % 120 == 0) {
             std::lock_guard<std::mutex> lock(g_infoMutex);
@@ -2154,9 +2260,75 @@ void renderThread(ANativeWindow* window) {
             fldata::flight::Input in{g_inputSteerX.load(), g_inputSteerY.load(), g_inputThrottle.load()};
             {
                 std::lock_guard<std::mutex> lock(g_flightMutex);
+                auto dist2To = [&](int i) {
+                    const auto& o = r.systemObjects[i];
+                    float dx = o.pos[0] - g_flight.pos[0];
+                    float dy = o.pos[1] - g_flight.pos[1];
+                    float dz = o.pos[2] - g_flight.pos[2];
+                    return dx * dx + dy * dy + dz * dz;
+                };
+                if (g_cmdTarget.exchange(false)) {
+                    std::vector<int> cand;
+                    for (int i = 0; i < static_cast<int>(r.systemObjects.size()); ++i) {
+                        if (r.systemObjects[i].dockable) cand.push_back(i);
+                    }
+                    std::sort(cand.begin(), cand.end(), [&](int a, int b) {
+                        float da = dist2To(a), db = dist2To(b);
+                        return da != db ? da < db : a < b;
+                    });
+                    if (cand.empty()) {
+                        g_targetIndex = -1;
+                    } else {
+                        auto it = std::find(cand.begin(), cand.end(), g_targetIndex);
+                        g_targetIndex = it == cand.end()
+                                            ? cand[0]
+                                            : cand[(static_cast<size_t>(it - cand.begin()) + 1) % cand.size()];
+                    }
+                }
+                if (g_cmdDock.exchange(false)) {
+                    int ti = g_targetIndex;
+                    if (g_dock.phase == fldata::docking::Phase::Free && ti >= 0 &&
+                        ti < static_cast<int>(r.systemObjects.size()) && r.systemObjects[ti].dockable) {
+                        const auto& o = r.systemObjects[ti];
+                        float dx = g_flight.pos[0] - o.pos[0];
+                        float dy = g_flight.pos[1] - o.pos[1];
+                        float dz = g_flight.pos[2] - o.pos[2];
+                        float surface = std::max(0.0f, std::sqrt(dx * dx + dy * dy + dz * dz) - o.radius);
+                        if (fldata::docking::requestDock(g_dock, ti, true, surface <= kDockSurfaceRange)) {
+                            g_flight.speed = 0.0f;
+                        }
+                    }
+                }
+                if (g_cmdLaunch.exchange(false)) {
+                    fldata::docking::requestLaunch(g_dock);
+                }
                 int steps = 0;
                 while (accumulator >= fldata::flight::kFixedDt && steps < 30) {
-                    fldata::flight::step(g_flight, in, fldata::flight::kFixedDt);
+                    if (g_dock.phase == fldata::docking::Phase::Free) {
+                        fldata::flight::step(g_flight, in, fldata::flight::kFixedDt);
+                    } else if (g_dock.phase == fldata::docking::Phase::Docking ||
+                               g_dock.phase == fldata::docking::Phase::Launching) {
+                        auto phase = g_dock.phase;
+                        int stationIdx = g_dock.dockedIndex;
+                        fldata::docking::step(g_dock, fldata::flight::kFixedDt);
+                        if (phase == fldata::docking::Phase::Launching &&
+                            g_dock.phase == fldata::docking::Phase::Free && stationIdx >= 0 &&
+                            stationIdx < static_cast<int>(r.systemObjects.size())) {
+                            const auto& o = r.systemObjects[stationIdx];
+                            float dx = g_flight.pos[0] - o.pos[0];
+                            float dy = g_flight.pos[1] - o.pos[1];
+                            float dz = g_flight.pos[2] - o.pos[2];
+                            float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+                            if (len < 1e-3f) { dx = 0.0f; dy = 0.0f; dz = 1.0f; len = 1.0f; }
+                            float out = o.radius + 900.0f;
+                            g_flight.pos[0] = o.pos[0] + dx / len * out;
+                            g_flight.pos[1] = o.pos[1] + dy / len * out;
+                            g_flight.pos[2] = o.pos[2] + dz / len * out;
+                            g_flight.pitch = 0.0f;
+                            g_flight.roll = 0.0f;
+                            g_flight.speed = 0.0f;
+                        }
+                    }
                     accumulator -= fldata::flight::kFixedDt;
                     ++steps;
                 }
@@ -2338,4 +2510,57 @@ Java_com_freelancer_android_MainActivity_nativeGetFlightInfo(JNIEnv* env, jclass
         info = g_flightInfo;
     }
     return env->NewStringUTF(info.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeCycleTarget(JNIEnv*, jclass) {
+    g_cmdTarget.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeRequestDock(JNIEnv*, jclass) {
+    g_cmdDock.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeRequestLaunch(JNIEnv*, jclass) {
+    g_cmdLaunch.store(true);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetTargetInfo(JNIEnv* env, jclass) {
+    std::string info;
+    {
+        std::lock_guard<std::mutex> lock(g_infoMutex);
+        info = g_targetInfo;
+    }
+    return env->NewStringUTF(info.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetBaseInfo(JNIEnv* env, jclass) {
+    std::string info;
+    {
+        std::lock_guard<std::mutex> lock(g_infoMutex);
+        info = g_baseInfo;
+    }
+    return env->NewStringUTF(info.c_str());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetDockPhase(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_infoMutex);
+    return g_dockPhase;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetTargetScreen(JNIEnv* env, jclass) {
+    float values[5];
+    {
+        std::lock_guard<std::mutex> lock(g_infoMutex);
+        std::memcpy(values, g_targetScreen, sizeof(values));
+    }
+    jfloatArray out = env->NewFloatArray(5);
+    if (out) env->SetFloatArrayRegion(out, 0, 5, values);
+    return out;
 }

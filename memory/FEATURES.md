@@ -54,10 +54,17 @@ commodities, factions, missions) with verified/total per category.
        `Li01_08` Manhattan station, HUD nearest-object distance, 59.98 fps
        over 10.004 s, `reports/SESSION-0013.md`,
        `reports/evidence/session13-spawn.png`,
-       `reports/evidence/session13-approach.png`; synthetic `system_test`
-       CTest 7/7 passed; unresolved materials `none` + `badlandshazardobject`
-       white fallback; docking/tradelane travel/NPCs/AI/missions/audio/other
-       system spawn UI NOT-STARTED; animated/palette
+       `reports/evidence/session13-approach.png`; TASK-0014 targeting +
+       docking vertical slice VERIFIED on SM-S908E: dockable derived from
+       INI (`type=STATION` + `berth`/`moor*` `docking_sphere`), `TARGET`
+       cycles nearest dockables with projected bracket and honest target
+       fields, `DOCK` in 500 m hull range -> Docking -> Docked stub base
+       screen (`Li01_08_base`) -> `LAUNCH` -> Free outside station
+       (`reports/SESSION-0014.md`,
+       `reports/evidence/session14_01_target.png` through
+       `session14_06_after_launch.png`), `docking_test` CTest 8/8 passed;
+       full docking path animation, base interiors, tradelane travel/NPCs/
+       AI/missions/audio/other system spawn UI NOT-STARTED; animated/palette
        textures, ship picker and general ship animation NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
       (touch flight VERIFIED TASK-0012; orbit/picker NOT-STARTED; diagnostics
@@ -72,6 +79,10 @@ commodities, factions, missions) with verified/total per category.
       afterburner, cruise + disruption, trade lanes + disruption,
       jump gates/holes, autopilot, formation, docking, landing,
       nav maps, waypoints, scanning, tractor, loot, jettison
+      (TASK-0014: touch flight + targeting + dock request/base stub/launch
+       vertical slice VERIFIED; full docking path animation, formations,
+       autopilot, landing, trade lanes, jump gates/holes, nav maps,
+       waypoints, scanning, tractor, loot, jettison NOT-STARTED)
 
 ## Combat & damage
 - [ ] Guns/turrets, missiles, torpedoes, mines, countermeasures,

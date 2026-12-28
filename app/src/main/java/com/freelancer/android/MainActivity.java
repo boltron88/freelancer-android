@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -18,9 +20,11 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -56,6 +60,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private SurfaceView surfaceView;
     private TextView overlay;
     private Button importButton;
+    private TargetMarkerView markerView;
+    private Button targetButton;
+    private Button dockButton;
+    private LinearLayout actionBar;
+    private LinearLayout basePanel;
+    private TextView baseInfoView;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long lastPollMs;
     private long lastFrames;
@@ -85,14 +95,68 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 scene = "Scene loading...";
             }
             String flight = nativeGetFlightInfo();
+            String target = nativeGetTargetInfo();
+            int phase = nativeGetDockPhase();
+            if (markerView != null) markerView.setData(nativeGetTargetScreen());
+            if (basePanel != null) {
+                boolean docked = phase == 2;
+                basePanel.setVisibility(docked ? View.VISIBLE : View.GONE);
+                overlay.setVisibility(docked ? View.GONE : View.VISIBLE);
+                if (actionBar != null) actionBar.setVisibility(docked ? View.GONE : View.VISIBLE);
+                if (importButton != null) importButton.setVisibility(docked ? View.GONE : View.VISIBLE);
+                if (markerView != null) markerView.setVisibility(docked ? View.GONE : View.VISIBLE);
+                if (docked) {
+                    String base = nativeGetBaseInfo();
+                    if (base != null && !base.equals(baseInfoView.getText().toString())) {
+                        baseInfoView.setText(base);
+                    }
+                }
+            }
+            if (targetButton != null) targetButton.setEnabled(phase == 0);
+            if (dockButton != null) dockButton.setEnabled(phase == 0);
             overlay.setText(info + "\n" + scene + "\n"
                     + (flight == null ? "" : flight + "\n")
+                    + (target == null ? "" : target + "\n")
                     + "Touch: left drag steer, right drag throttle\n"
                     + "frames: " + frames
                     + String.format(Locale.US, "  fps: %.1f", fps));
-            handler.postDelayed(this, 500);
+            handler.postDelayed(this, 150);
         }
     };
+
+    private static final class TargetMarkerView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float[] data = new float[5];
+
+        TargetMarkerView(android.content.Context context) {
+            super(context);
+            paint.setColor(Color.rgb(90, 255, 140));
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(8f);
+        }
+
+        void setData(float[] values) {
+            if (values != null && values.length == 5) data = values;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (data[0] < 0.5f || data[1] < 0.5f) return;
+            float x = data[2] * getWidth();
+            float y = data[3] * getHeight();
+            float r = 120f;
+            float arm = 34f;
+            canvas.drawLine(x - r, y - r, x - r + arm, y - r, paint);
+            canvas.drawLine(x - r, y - r, x - r, y - r + arm, paint);
+            canvas.drawLine(x + r, y - r, x + r - arm, y - r, paint);
+            canvas.drawLine(x + r, y - r, x + r, y - r + arm, paint);
+            canvas.drawLine(x - r, y + r, x - r + arm, y + r, paint);
+            canvas.drawLine(x - r, y + r, x - r, y + r - arm, paint);
+            canvas.drawLine(x + r, y + r, x + r - arm, y + r, paint);
+            canvas.drawLine(x + r, y + r, x + r, y + r - arm, paint);
+        }
+    }
 
     private static class Doc {
         String id;
@@ -163,6 +227,47 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     new FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
                             FrameLayout.LayoutParams.MATCH_PARENT));
+            markerView = new TargetMarkerView(this);
+            root.addView(markerView, 1, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+
+            actionBar = new LinearLayout(this);
+            actionBar.setOrientation(LinearLayout.VERTICAL);
+            targetButton = new Button(this);
+            targetButton.setText("TARGET");
+            targetButton.setOnClickListener(v -> nativeCycleTarget());
+            dockButton = new Button(this);
+            dockButton.setText("DOCK");
+            dockButton.setOnClickListener(v -> nativeRequestDock());
+            actionBar.addView(targetButton);
+            actionBar.addView(dockButton);
+            FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.START);
+            actionLp.setMargins(24, 24, 24, 96);
+            root.addView(actionBar, actionLp);
+
+            basePanel = new LinearLayout(this);
+            basePanel.setOrientation(LinearLayout.VERTICAL);
+            basePanel.setGravity(Gravity.CENTER);
+            basePanel.setBackgroundColor(0xFF0B1622);
+            basePanel.setPadding(80, 80, 80, 80);
+            baseInfoView = new TextView(this);
+            baseInfoView.setTextColor(Color.WHITE);
+            baseInfoView.setTypeface(Typeface.MONOSPACE);
+            baseInfoView.setTextSize(24f);
+            basePanel.addView(baseInfoView);
+            Button launchButton = new Button(this);
+            launchButton.setText("LAUNCH");
+            launchButton.setOnClickListener(v -> nativeRequestLaunch());
+            basePanel.addView(launchButton);
+            basePanel.setVisibility(View.GONE);
+            root.addView(basePanel, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+
             overlay.setText("Vulkan starting...");
             surfaceView.setOnTouchListener(new FlightTouchListener());
             setContentView(root);
@@ -561,6 +666,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSetAssetPaths(String modelPath, String materialPath);
     private static native void nativeSetInput(float steerX, float steerY, float throttle);
     private static native String nativeGetFlightInfo();
+    private static native void nativeCycleTarget();
+    private static native void nativeRequestDock();
+    private static native void nativeRequestLaunch();
+    private static native String nativeGetTargetInfo();
+    private static native String nativeGetBaseInfo();
+    private static native int nativeGetDockPhase();
+    private static native float[] nativeGetTargetScreen();
     private static native void nativeSetImportRoot(String importRoot);
     private static native String nativeValidateImport(String rootPath);
 }
