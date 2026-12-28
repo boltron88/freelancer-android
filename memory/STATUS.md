@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0005 complete)
+Last updated: 2026-12-28 (TASK-0006 complete)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
@@ -9,7 +9,8 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0003 text INI parser complete: `engine/fldata` library, host CTest tests (1/1 passed), arm64-v8a compilation in APK build, and read-only real-file validation; evidence in `reports/SESSION-0003.md`.
 - **VERIFIED** — TASK-0004 BINI binary INI decoder complete: decodes into `fldata::IniDocument` with typed values, preserves order/duplicates, diagnostics on malformed input; synthetic tests pass, 1,251/1,251 retail BINI `.ini` files decode with 0 diagnostics, arm64-v8a APK builds; evidence in `reports/SESSION-0004.md`.
 - **VERIFIED** — TASK-0005 UTF container parser complete: full 0x2C and compact 0x0C entries, metadata/timestamps/name dictionary/data spans, case-insensitive path lookup, malformed-input diagnostics; synthetic tests pass, all 2,068 retail `.cmp`/`.3db`/`.mat`/`.utf` containers parse with 0 diagnostics (198,397 nodes / 130,272 leaves), arm64-v8a APK builds; evidence in `reports/SESSION-0005.md`.
-- **NOT-STARTED** — CMP/3DB/MAT parsing, importer, VFS.
+- **VERIFIED** — TASK-0006 CMP/VMesh geometry extraction complete: `fldata::parseModel` decodes VMeshData/VMeshGroup vertices+indices+materials, VMeshRef bounds, MultiLevel/vmesh wire, Cmpnd part hierarchy and joint transforms; 1,853/1,853 retail `.cmp`/`.3db`/`.vms` files pass read-only validation (511 `.cmp`, 1,341 `.3db`, 1 `.vms`), 2,178 meshes, 2,848,114 vertices, 1,511,513 triangles, 0 failures; synthetic tests and arm64-v8a APK build pass; evidence in `reports/SESSION-0006.md`.
+- **NOT-STARTED** — MAT/texture parsing, importer, VFS, rendering.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
 ## Verified
@@ -33,7 +34,11 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — GitHub Actions run `52190814700` on TASK-0003 commit `ec6e959`: `host-tests` job passed in 5s (CMake configure/build/CTest) and `build` job passed in 1m15s (debug APK + artifact).
 - **VERIFIED** — GitHub Actions run `52194894510` on TASK-0004 commit `b77276d`: `host-tests` job passed and `build` job passed in 59s (debug APK + artifact upload).
 - **VERIFIED** — GitHub Actions run `52197219415` on TASK-0005 commit `ee7a670`: `host-tests` job passed in 18s and `build` job passed in 53s (debug APK + artifact upload).
+- **VERIFIED** — TASK-0006 geometry format sources recorded before use in `THIRD_PARTY.md`: treewyrm/freelancer `docs/modules/VMESH.md`, `COMPOUND.md`, `RIGID.md` (MIT); no code copied. Implemented in `engine/fldata/{include/fldata/geometry.h,src/geometry.cpp,tests/geometry_test.cpp,tools/geometry_validate.cpp}`.
+- **VERIFIED** — TASK-0006 host tests pass (CTest 3/3: `ini_test`, `utf_test`, `geometry_test`; synthetic UTF+VMesh covering 0x102/0x142 vertex formats, multi-group material references, normals/UV direct decode, MultiLevel/wire, Cmpnd joints, malformed/truncated errors). Retail FVF histogram: `0x002=2 0x012=21 0x102=86 0x112=1495 0x142=58 0x152=11 0x212=501 0x252=4`; all primitive 4 (triangle list); joints fixed=4370 prismatic=504 revolute=425 sphere=17.
+- **VERIFIED** — TASK-0006 named ship sample `SHIPS/BORDER_WORLD/BW_FIGHTER/bw_fighter.cmp`: meshes=3 groups=38 vertices=3313 triangles=1150 fragments=7 levels=21 wires=7 parts=7 joints=6; `EQUIPMENT/MODELS/CARTS/br_cart.3db`: mesh=1 groups=5 vertices=508 triangles=278.
+- **VERIFIED** — TASK-0006 `./gradlew assembleDebug` exit 0, `BUILD SUCCESSFUL in 1m 12s`; arm64-v8a `fldata` object `geometry.cpp.o` and `libfldata.a` built.
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
-Architecture decision in `memory/DECISIONS.md` remains open; next data-layer items are CMP/3DB/MAT parsing and importer/VFS; await next brief from reviewer.
+Architecture decision in `memory/DECISIONS.md` remains open; next data-layer items are MAT/texture parsing, importer/VFS and renderer integration; await next brief from reviewer.

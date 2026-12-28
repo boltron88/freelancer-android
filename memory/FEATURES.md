@@ -22,7 +22,8 @@ commodities, factions, missions) with verified/total per category.
 - [ ] Case-insensitive VFS with overlay precedence
 - [ ] Parse INI/UTF/CMP/3DB/MAT; render one real ship/station textured
       (text + BINI INI parser VERIFIED TASK-0003/TASK-0004; UTF parser
-       VERIFIED TASK-0005; importer, CMP/3DB/MAT and render NOT-STARTED)
+       VERIFIED TASK-0005; CMP/3DB geometry extraction VERIFIED TASK-0006;
+       importer, MAT and render NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
 
 ## Front end
