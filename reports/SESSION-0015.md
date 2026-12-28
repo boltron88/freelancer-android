@@ -62,4 +62,4 @@ All screenshots in `reports/evidence/` from the running final debug APK on SM-S9
 
 ## CI
 
-Pending — fill run ID/status after push.
+**VERIFIED** — GitHub Actions run `52375136095` on commit `3dba393` ("TASK-0015 jump gate travel between systems"): `build=success`, `host-tests=success`. URL: https://github.com/boltron88/freelancer-android/actions/runs/52375136095
