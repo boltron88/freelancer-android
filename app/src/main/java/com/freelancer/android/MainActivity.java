@@ -63,6 +63,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private TargetMarkerView markerView;
     private Button targetButton;
     private Button dockButton;
+    private Button fireButton;
+    private TextView combatView;
     private LinearLayout actionBar;
     private LinearLayout basePanel;
     private TextView baseInfoView;
@@ -98,8 +100,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 scene = "Scene loading...";
             }
             String flight = nativeGetFlightInfo();
+            String combat = nativeGetCombatInfo();
             String target = nativeGetTargetInfo();
             int phase = nativeGetDockPhase();
+            if (combatView != null) {
+                combatView.setText(combat == null ? "" : combat);
+                combatView.setVisibility(phase == 2 ? View.GONE : View.VISIBLE);
+            }
+            if (fireButton != null) {
+                fireButton.setEnabled(phase == 0);
+            }
             if (markerView != null) markerView.setData(nativeGetTargetScreen());
             if (basePanel != null) {
                 boolean docked = phase == 2;
@@ -208,7 +218,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         overlay.setTextSize(12f);
         overlay.setPadding(24, 24, 24, 24);
         FrameLayout.LayoutParams overlayLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.START);
         root.addView(overlay, overlayLp);
@@ -255,6 +265,28 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
             actionBar = new LinearLayout(this);
             actionBar.setOrientation(LinearLayout.VERTICAL);
+            fireButton = new Button(this);
+            fireButton.setText("FIRE");
+            fireButton.setTextColor(Color.rgb(255, 90, 70));
+            fireButton.setOnTouchListener((v, event) -> {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        v.setPressed(true);
+                        nativeSetFire(true);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        v.setPressed(false);
+                        nativeSetFire(false);
+                        v.performClick();
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        nativeSetFire(false);
+                        return true;
+                    default:
+                        return false;
+                }
+            });
             targetButton = new Button(this);
             targetButton.setText("TARGET");
             targetButton.setOnClickListener(v -> nativeCycleTarget());
@@ -265,6 +297,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 else if (targetJumpable) nativeRequestJump();
                 else nativeRequestDock();
             });
+            actionBar.addView(fireButton);
             actionBar.addView(targetButton);
             actionBar.addView(dockButton);
             FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(
@@ -273,6 +306,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     Gravity.BOTTOM | Gravity.START);
             actionLp.setMargins(24, 24, 24, 96);
             root.addView(actionBar, actionLp);
+
+            combatView = new TextView(this);
+            combatView.setTextColor(Color.WHITE);
+            combatView.setBackgroundColor(0x88000000);
+            combatView.setTypeface(Typeface.MONOSPACE);
+            combatView.setTextSize(18f);
+            combatView.setPadding(24, 16, 24, 16);
+            FrameLayout.LayoutParams combatLp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.END);
+            combatLp.setMargins(24, 24, 30, 185);
+            root.addView(combatView, combatLp);
 
             basePanel = new LinearLayout(this);
             basePanel.setOrientation(LinearLayout.VERTICAL);
@@ -316,6 +362,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onPause() {
         Log.i(TAG, "onPause");
+        if (renderActive) nativeSetFire(false);
         handler.removeCallbacks(statusPoll);
         super.onPause();
     }
@@ -691,6 +738,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSetAssetPaths(String modelPath, String materialPath);
     private static native void nativeSetInput(float steerX, float steerY, float throttle);
     private static native String nativeGetFlightInfo();
+    private static native String nativeGetCombatInfo();
+    private static native void nativeSetFire(boolean held);
     private static native void nativeCycleTarget();
     private static native void nativeRequestDock();
     private static native void nativeRequestJump();

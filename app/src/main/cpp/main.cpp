@@ -11,6 +11,7 @@
 #include "fldata/ini.h"
 #include "fldata/jump.h"
 #include "fldata/material.h"
+#include "fldata/npc.h"
 #include "fldata/system.h"
 #include "fldata/tradelane.h"
 #include "fldata/vfs.h"
@@ -49,6 +50,7 @@ std::thread g_thread;
 std::mutex g_infoMutex;
 std::string g_gpuInfo;
 std::string g_sceneInfo;
+std::string g_combatInfo;
 std::mutex g_pathMutex;
 std::string g_modelPath;
 std::string g_materialPath;
@@ -62,6 +64,13 @@ std::atomic<bool> g_cmdDock{false};
 std::atomic<bool> g_cmdLaunch{false};
 std::atomic<bool> g_cmdJump{false};
 std::atomic<bool> g_cmdTradelane{false};
+std::atomic<bool> g_fireHeld{false};
+float g_homeSpawnPos[3] = {0.0f, 300.0f, 2400.0f};
+float g_homeSpawnYaw = 0.0f;
+// NPC patrol/combat state, owned by the render thread.
+fldata::npc::World g_npcWorld;
+bool g_npcCatalogLoaded = false;
+fldata::npc::Catalog g_npcCatalog;
 // Tradelane graph + transit state, owned by the render thread (guarded by g_flightMutex).
 fldata::tradelane::RingGraph g_ringGraph;
 fldata::tradelane::TransitState g_tradelane;
@@ -247,6 +256,14 @@ struct Renderer {
     uint32_t shipTris = 0;
     uint32_t stationTris = 0;
     int starMaterialSlot = -1;
+    int projectileMatNpc = -1;
+    int projectileMatPlayer = -1;
+    int projectileMatExplosion = -1;
+    std::vector<DrawCmd> npcModelDraws[2];
+    float npcModelCenter[2][3] = {{0, 0, 0}, {0, 0, 0}};
+    float npcModelRadius[2] = {1.0f, 1.0f};
+    std::array<SystemInstance, fldata::npc::kMaxNpcs> npcInstances{};
+    bool npcLoaded = false;
     bool modelLoaded = false;
 };
 
@@ -1663,6 +1680,78 @@ void appendStarfield(Renderer& r, std::vector<Vertex>& allVertices,
     r.draws.push_back(cmd);
 }
 
+void appendProjectileMesh(Renderer& r, std::vector<Vertex>& allVertices,
+                          std::vector<uint32_t>& allIndices) {
+    if (r.projectileMatNpc < 0) {
+        GpuMaterial red{};
+        red.color[0] = 3.5f; red.color[1] = 0.35f; red.color[2] = 0.15f; red.color[3] = 1.0f;
+        red.texture = 0;
+        r.projectileMatNpc = static_cast<int>(r.materials.size());
+        r.materials.push_back(red);
+        GpuMaterial cyan{};
+        cyan.color[0] = 0.25f; cyan.color[1] = 2.4f; cyan.color[2] = 3.2f; cyan.color[3] = 1.0f;
+        cyan.texture = 0;
+        r.projectileMatPlayer = static_cast<int>(r.materials.size());
+        r.materials.push_back(cyan);
+        GpuMaterial orange{};
+        orange.color[0] = 4.0f; orange.color[1] = 1.7f; orange.color[2] = 0.25f; orange.color[3] = 1.0f;
+        orange.texture = 0;
+        r.projectileMatExplosion = static_cast<int>(r.materials.size());
+        r.materials.push_back(orange);
+    }
+    const float axes[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    const int faces[8][3] = {
+        {0, 2, 4}, {2, 1, 4}, {1, 3, 4}, {3, 0, 4},
+        {2, 0, 5}, {1, 2, 5}, {3, 1, 5}, {0, 3, 5},
+    };
+    uint32_t first = static_cast<uint32_t>(allIndices.size());
+    for (const auto& f : faces) {
+        float a[3], b[3], c[3];
+        for (int k = 0; k < 3; ++k) {
+            a[k] = axes[f[0]][k]; b[k] = axes[f[1]][k]; c[k] = axes[f[2]][k];
+        }
+        float u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+        float v[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        float n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+        float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (nl > 1e-6f) { n[0] /= nl; n[1] /= nl; n[2] /= nl; }
+        float* pts[3] = {a, b, c};
+        for (int pass = 0; pass < 2; ++pass) {
+            int order[3] = {0, 1, 2};
+            if (pass) std::swap(order[1], order[2]);
+            for (int k = 0; k < 3; ++k) {
+                Vertex vert{};
+                for (int j = 0; j < 3; ++j) {
+                    vert.pos[j] = pts[order[k]][j];
+                    vert.normal[j] = n[j];
+                }
+                vert.uv[0] = vert.uv[1] = 0.5f;
+                allVertices.push_back(vert);
+                allIndices.push_back(static_cast<uint32_t>(allVertices.size() - 1));
+            }
+        }
+    }
+    uint32_t count = static_cast<uint32_t>(allIndices.size()) - first;
+    for (int i = 0; i < fldata::npc::kMaxProjectiles; ++i) {
+        DrawCmd cmd{};
+        cmd.firstIndex = first;
+        cmd.indexCount = count;
+        cmd.material = static_cast<uint32_t>(r.projectileMatNpc);
+        cmd.objectId = 5;
+        cmd.instance = static_cast<uint32_t>(i);
+        r.draws.push_back(cmd);
+    }
+    for (int i = 0; i < fldata::npc::kMaxExplosions; ++i) {
+        DrawCmd cmd{};
+        cmd.firstIndex = first;
+        cmd.indexCount = count;
+        cmd.material = static_cast<uint32_t>(r.projectileMatExplosion);
+        cmd.objectId = 6;
+        cmd.instance = static_cast<uint32_t>(i);
+        r.draws.push_back(cmd);
+    }
+}
+
 void unloadScene(Renderer& r) {
     vkDeviceWaitIdle(r.device);
     if (r.vertexBuffer != VK_NULL_HANDLE) vkDestroyBuffer(r.device, r.vertexBuffer, nullptr);
@@ -1676,6 +1765,10 @@ void unloadScene(Renderer& r) {
     r.draws.clear();
     r.instances.clear();
     r.systemObjects.clear();
+    r.npcModelDraws[0].clear();
+    r.npcModelDraws[1].clear();
+    r.npcLoaded = false;
+    g_npcWorld = fldata::npc::World{};
     r.indexCount = 0;
     r.modelLoaded = false;
 }
@@ -1801,7 +1894,94 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
     }
     r.systemTrisLoaded = systemTrisLoaded;
 
+    if (!g_npcCatalogLoaded) {
+        std::string catErr;
+        g_npcCatalogLoaded = fldata::npc::loadCatalogFromVfs(vfs, g_npcCatalog, &catErr);
+        if (!g_npcCatalogLoaded) {
+            LOGE("npc catalog failed: %s", catErr.c_str());
+        } else {
+            LOGI("npc catalog: player=%s guns=%d dmg=%.1f muzzle=%.0f | fighter=%s dmg=%.1f shield=%.0f | elite=%s dmg=%.1f shield=%.0f",
+                 g_npcCatalog.player.nickname.c_str(), g_npcCatalog.player.gunCount,
+                 g_npcCatalog.player.weapon.damage, g_npcCatalog.player.weapon.muzzleVelocity,
+                 g_npcCatalog.npcTypes[0].nickname.c_str(), g_npcCatalog.npcTypes[0].weapon.damage,
+                 g_npcCatalog.npcTypes[0].shield.maxCapacity,
+                 g_npcCatalog.npcTypes[1].nickname.c_str(), g_npcCatalog.npcTypes[1].weapon.damage,
+                 g_npcCatalog.npcTypes[1].shield.maxCapacity);
+        }
+    }
+    if (g_npcCatalogLoaded && systemNick == "Li01") {
+        using namespace fldata::npc;
+        auto findPos = [&](const std::string& nick, Vec3& out) -> bool {
+            for (const auto& so : r.systemObjects) {
+                if (so.nickname == nick) {
+                    out = {so.pos[0], so.pos[1], so.pos[2]};
+                    return true;
+                }
+            }
+            return false;
+        };
+        Vec3 manh, depotP, depotH, ring147;
+        if (findPos("Li01_08", manh) && findPos("Li01_08_depot_polymers", depotP) &&
+            findPos("Li01_08_depot_hydrocarbons", depotH) &&
+            findPos("Li01_Trade_Lane_Ring_147", ring147)) {
+            // Derived from real Li01 object positions, with standoff offsets so
+            // patrol legs stay clear of station/depot meshes and pass the spawn corridor.
+            std::vector<Vec3> routeA = {
+                add(manh, {0, 250, 2050}),
+                add(manh, {-800, 250, 650}),
+                add(depotP, {0, 250, 500}),
+                add(ring147, {0, 250, 450}),
+            };
+            std::vector<Vec3> routeB = {
+                add(manh, {0, 200, 1950}),
+                add(ring147, {-150, 320, 300}),
+                add(depotH, {-200, 300, 450}),
+                add(manh, {650, 300, 700}),
+            };
+            std::vector<Obstacle> obstacles;
+            for (const auto& so : r.systemObjects) {
+                float rad = std::max(so.radius, so.solarRadius);
+                if (rad > 20.0f) obstacles.push_back({{so.pos[0], so.pos[1], so.pos[2]}, rad});
+            }
+            int loadedTypes = 0;
+            for (int t = 0; t < 2; ++t) {
+                ModelStats st{};
+                std::string modelDataPath = "DATA/" + g_npcCatalog.npcTypes[t].modelPath;
+                if (appendModel(r, assets, vfs, modelDataPath,
+                                g_npcCatalog.npcTypes[t].materialLibraries, 4, allVertices,
+                                allIndices, st, r.npcModelDraws[t])) {
+                    for (int a = 0; a < 3; ++a) r.npcModelCenter[t][a] = st.center[a];
+                    r.npcModelRadius[t] = st.radius;
+                    ++loadedTypes;
+                } else {
+                    LOGE("npc model failed: %s", g_npcCatalog.npcTypes[t].modelPath.c_str());
+                }
+            }
+            initWorld(g_npcWorld, g_npcCatalog, {routeA, routeB}, obstacles);
+            for (int i = 0; i < kMaxNpcs; ++i) {
+                int type = i == 2 ? 1 : 0;
+                for (const DrawCmd& tpl : r.npcModelDraws[type]) {
+                    DrawCmd d = tpl;
+                    d.objectId = 4;
+                    d.instance = static_cast<uint32_t>(i);
+                    r.draws.push_back(d);
+                }
+            }
+            r.npcLoaded = loadedTypes > 0;
+            LOGI("npc init: Li01 types=%d npcs=%d obstacles=%zu routes=4/4", loadedTypes, kMaxNpcs, obstacles.size());
+            for (int i = 0; i < kMaxNpcs; ++i) {
+                const Npc& n = g_npcWorld.npcs[i];
+                LOGI("npc spawn[%d] %s type=%s pos=(%.0f,%.0f,%.0f) route=%d wp=%d hull=%.0f shield=%.0f",
+                     i, n.name.c_str(), g_npcCatalog.npcTypes[n.typeIndex].nickname.c_str(),
+                     n.pos.x, n.pos.y, n.pos.z, n.routeLen, n.waypoint, n.hull, n.shield);
+            }
+        } else {
+            LOGE("npc patrol skipped: missing Li01 waypoint objects");
+        }
+    }
+
     appendStarfield(r, allVertices, allIndices);
+    appendProjectileMesh(r, allVertices, allIndices);
     uint32_t totalTris = static_cast<uint32_t>(allIndices.size() / 3);
     if (!createHostBuffer(r, r.vertexBuffer, r.vertexMemory, allVertices.data(),
                           allVertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) {
@@ -2090,14 +2270,25 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                     nearName = o.nickname.c_str();
                 }
             }
-            char fi[320];
+            int npcAlive = fldata::npc::aliveNpcCount(g_npcWorld);
+            char fi[512];
             std::snprintf(fi, sizeof(fi),
-                          "Flight: speed=%.0f m/s pos=(%.0f, %.0f, %.0f) yaw=%.2f pitch=%.2f roll=%.2f | nearest %s %.0f m | fps=%.0f draws=%u tris=%u",
+                          "Flight: speed=%.0f m/s pos=(%.0f, %.0f, %.0f) yaw=%.2f pitch=%.2f roll=%.2f | nearest %s %.0f m | fps=%.0f draws=%u tris=%u | combat HULL=%.0f SHIELD=%.0f NPCs=%d kills=%d",
                           st.speed, st.pos[0], st.pos[1], st.pos[2], st.yaw, st.pitch, st.roll,
                           nearName, nearDist < 0.0f ? 0.0f : nearDist, hudFps,
-                          r.drawnCalls, r.drawnTris);
+                          r.drawnCalls, r.drawnTris, g_npcWorld.playerHull, g_npcWorld.playerShield,
+                          npcAlive, g_npcWorld.npcKills);
+            char ci[256];
+            std::snprintf(ci, sizeof(ci),
+                          "HULL %.0f/%.0f   SHIELD %.0f/%.0f\nNPCs %d/3 alive   KILLS %d   RESPAWNS %d\nShots P%d N%d   Hits P%d N%d",
+                          g_npcWorld.playerHull, g_npcWorld.playerMaxHull,
+                          g_npcWorld.playerShield, g_npcWorld.playerMaxShield,
+                          npcAlive, g_npcWorld.npcKills, g_npcWorld.npcRespawns,
+                          g_npcWorld.playerShots, g_npcWorld.npcShots,
+                          g_npcWorld.playerHits, g_npcWorld.npcHits);
             std::lock_guard<std::mutex> lock(g_infoMutex);
             g_flightInfo = fi;
+            g_combatInfo = ci;
         }
         if (flightInfoTick % 20 == 0) {
             fldata::docking::State dockSnap;
@@ -2206,6 +2397,46 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
             LOGI("flight: %s", g_flightInfo.c_str());
         }
 
+        for (int i = 0; i < fldata::npc::kMaxNpcs; ++i) {
+            const fldata::npc::Npc& n = g_npcWorld.npcs[i];
+            SystemInstance& ni = r.npcInstances[i];
+            ni = SystemInstance{};
+            if (!n.alive) continue;
+            float f[3] = {n.forward.x, n.forward.y, n.forward.z};
+            float fl = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+            if (fl < 1e-5f) { f[0] = 0; f[1] = 0; f[2] = -1; fl = 1; }
+            for (float& c : f) c /= fl;
+            float up[3] = {0, 1, 0};
+            float right[3] = {f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]};
+            float rl = std::sqrt(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+            if (rl < 1e-4f) { right[0] = 1; right[1] = 0; right[2] = 0; rl = 1; }
+            for (float& c : right) c /= rl;
+            float up2[3] = {right[1] * f[2] - right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1] - right[1] * f[0]};
+            int type = std::max(0, std::min(1, n.typeIndex));
+            const float* mc = r.npcModelCenter[type];
+            for (int a = 0; a < 3; ++a) {
+                ni.rot[a * 3 + 0] = right[a];
+                ni.rot[a * 3 + 1] = up2[a];
+                ni.rot[a * 3 + 2] = -f[a];
+            }
+            for (int a = 0; a < 3; ++a) {
+                ni.model[a * 4 + 0] = ni.rot[a * 3 + 0];
+                ni.model[a * 4 + 1] = ni.rot[a * 3 + 1];
+                ni.model[a * 4 + 2] = ni.rot[a * 3 + 2];
+                ni.model[a * 4 + 3] = 0.0f;
+            }
+            float rc[3];
+            for (int a = 0; a < 3; ++a) {
+                rc[a] = ni.rot[a * 3 + 0] * mc[0] + ni.rot[a * 3 + 1] * mc[1] + ni.rot[a * 3 + 2] * mc[2];
+            }
+            const float np[3] = {n.pos.x, n.pos.y, n.pos.z};
+            for (int a = 0; a < 3; ++a) {
+                ni.model[12 + a] = np[a] - rc[a];
+                ni.center[a] = np[a];
+            }
+            ni.model[15] = 1.0f;
+            ni.radius = r.npcModelRadius[type];
+        }
         VkDeviceSize zero = 0;
         vkCmdBindVertexBuffers(r.commandBuffer, 0, 1, &r.vertexBuffer, &zero);
         vkCmdBindIndexBuffer(r.commandBuffer, r.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
@@ -2215,11 +2446,32 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         for (int pass = 0; pass < 2; ++pass) {
             for (const DrawCmd& d : r.draws) {
                 if ((d.objectId == 2) != (pass == 0)) continue;
-                if (d.material >= r.materials.size()) continue;
+                uint32_t matSlot = d.material;
+                const fldata::npc::Projectile* proj = nullptr;
+                const fldata::npc::Explosion* expl = nullptr;
+                if (d.objectId == 5) {
+                    if (d.instance >= static_cast<uint32_t>(fldata::npc::kMaxProjectiles)) continue;
+                    proj = &g_npcWorld.projectiles[d.instance];
+                    if (!proj->active) continue;
+                    int slot = proj->fromPlayer ? r.projectileMatPlayer : r.projectileMatNpc;
+                    if (slot < 0) continue;
+                    matSlot = static_cast<uint32_t>(slot);
+                } else if (d.objectId == 6) {
+                    if (d.instance >= static_cast<uint32_t>(fldata::npc::kMaxExplosions)) continue;
+                    expl = &g_npcWorld.explosions[d.instance];
+                    if (!expl->active) continue;
+                }
+                if (matSlot >= r.materials.size()) continue;
                 const SystemInstance* inst = nullptr;
-                if (d.objectId == 3) {
-                    if (d.instance >= r.instances.size()) continue;
-                    inst = &r.instances[d.instance];
+                if (d.objectId == 3 || d.objectId == 4) {
+                    if (d.objectId == 3) {
+                        if (d.instance >= r.instances.size()) continue;
+                        inst = &r.instances[d.instance];
+                    } else {
+                        if (d.instance >= static_cast<uint32_t>(fldata::npc::kMaxNpcs)) continue;
+                        if (!g_npcWorld.npcs[d.instance].alive) continue;
+                        inst = &r.npcInstances[d.instance];
+                    }
                     float dx = inst->center[0] - eye[0], dy = inst->center[1] - eye[1], dz = inst->center[2] - eye[2];
                     float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
                     if (dist - inst->radius > kFarPlane) continue;
@@ -2238,18 +2490,18 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                     if (cy - r * sy > cw + r * sw || cy + r * sy < -cw - r * sw) continue;
                     if (cz - r * sz > cw + r * sw || cz + r * sz < -r * sw) continue;
                 }
-                const GpuMaterial& m = r.materials[d.material];
-                if (d.material != boundMaterial) {
+                const GpuMaterial& m = r.materials[matSlot];
+                if (matSlot != boundMaterial) {
                     vkCmdBindDescriptorSets(r.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                             r.pipelineLayout, 0, 1, &r.textures[m.texture].descriptor,
                                             0, nullptr);
-                    boundMaterial = d.material;
+                    boundMaterial = matSlot;
                 }
                 PushConstants pc{};
                 if (d.objectId == 2) {
                     std::memcpy(pc.mvp, starVP, sizeof(pc.mvp));
                     pc.n0[0] = pc.n1[1] = pc.n2[2] = 1.0f;
-                } else if (d.objectId == 3) {
+                } else if (d.objectId == 3 || d.objectId == 4) {
                     float mvp[16];
                     mat4Mul(mvp, vpMat, inst->model);
                     std::memcpy(pc.mvp, mvp, sizeof(pc.mvp));
@@ -2258,6 +2510,29 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                         pc.n1[k] = inst->rot[1 * 3 + k];
                         pc.n2[k] = inst->rot[2 * 3 + k];
                     }
+                } else if (d.objectId == 5) {
+                    const float s = 1.6f;
+                    float pm[16] = {
+                        s, 0, 0, 0,
+                        0, s, 0, 0,
+                        0, 0, s, 0,
+                        proj->pos.x, proj->pos.y, proj->pos.z, 1.0f};
+                    float mvp[16];
+                    mat4Mul(mvp, vpMat, pm);
+                    std::memcpy(pc.mvp, mvp, sizeof(pc.mvp));
+                    pc.n0[0] = pc.n1[1] = pc.n2[2] = 1.0f;
+                } else if (d.objectId == 6) {
+                    float k = expl->age / (expl->duration > 0.0f ? expl->duration : 1.0f);
+                    float s = 12.0f + 78.0f * k;
+                    float pm[16] = {
+                        s, 0, 0, 0,
+                        0, s, 0, 0,
+                        0, 0, s, 0,
+                        expl->pos.x, expl->pos.y, expl->pos.z, 1.0f};
+                    float mvp[16];
+                    mat4Mul(mvp, vpMat, pm);
+                    std::memcpy(pc.mvp, mvp, sizeof(pc.mvp));
+                    pc.n0[0] = pc.n1[1] = pc.n2[2] = 1.0f;
                 } else {
                     std::memcpy(pc.mvp, shipMvp, sizeof(pc.mvp));
                     for (int k = 0; k < 3; ++k) {
@@ -2429,8 +2704,12 @@ void renderThread(ANativeWindow* window) {
                               spawnPos, spawnYaw)) {
                     activeSystemNick = "Li01";
                     std::lock_guard<std::mutex> lock(g_flightMutex);
-                    for (int a = 0; a < 3; ++a) g_flight.pos[a] = spawnPos[a];
+                    for (int a = 0; a < 3; ++a) {
+                        g_flight.pos[a] = spawnPos[a];
+                        g_homeSpawnPos[a] = spawnPos[a];
+                    }
                     g_flight.yaw = spawnYaw;
+                    g_homeSpawnYaw = spawnYaw;
                     g_flight.pitch = 0.0f;
                     g_flight.roll = 0.0f;
                     g_flight.speed = 0.0f;
@@ -2641,6 +2920,27 @@ void renderThread(ANativeWindow* window) {
                             g_flight.pitch = 0.0f;
                             g_flight.roll = 0.0f;
                             g_flight.speed = 0.0f;
+                        }
+                    }
+                    if (r.npcLoaded && !jumpActive() &&
+                        g_tradelane.phase == fldata::tradelane::Phase::Idle &&
+                        g_dock.phase == fldata::docking::Phase::Free) {
+                        float fwd[3];
+                        fldata::flight::forward(g_flight, fwd);
+                        fldata::npc::step(g_npcWorld, g_npcCatalog, fldata::flight::kFixedDt,
+                                          {g_flight.pos[0], g_flight.pos[1], g_flight.pos[2]},
+                                          {fwd[0], fwd[1], fwd[2]}, g_fireHeld.load());
+                        for (const std::string& ev : g_npcWorld.events) {
+                            LOGI("npc: %s", ev.c_str());
+                        }
+                        if (g_npcWorld.playerRespawnPending) {
+                            for (int a = 0; a < 3; ++a) g_flight.pos[a] = g_homeSpawnPos[a];
+                            g_flight.yaw = g_homeSpawnYaw;
+                            g_flight.pitch = 0.0f;
+                            g_flight.roll = 0.0f;
+                            g_flight.speed = 0.0f;
+                            g_npcWorld.playerRespawnPending = false;
+                            LOGI("npc: player respawned at Manhattan approach");
                         }
                     }
                     accumulator -= fldata::flight::kFixedDt;
@@ -2894,6 +3194,21 @@ Java_com_freelancer_android_MainActivity_nativeGetFlightInfo(JNIEnv* env, jclass
 extern "C" JNIEXPORT void JNICALL
 Java_com_freelancer_android_MainActivity_nativeCycleTarget(JNIEnv*, jclass) {
     g_cmdTarget.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetFire(JNIEnv*, jclass, jboolean held) {
+    g_fireHeld.store(held == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetCombatInfo(JNIEnv* env, jclass) {
+    std::string info;
+    {
+        std::lock_guard<std::mutex> lock(g_infoMutex);
+        info = g_combatInfo;
+    }
+    return env->NewStringUTF(info.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL

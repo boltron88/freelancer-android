@@ -69,3 +69,21 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
   current pose; surface loss safely resets lane state on scene reload.
 - Test-only launch extra `devNearLane=true` spawns 600 m before the first
   Li01 lane start ring facing along the lane.
+
+## TASK-0017 — NPC patrol + weapons (2026-12-29)
+- NPC stats/loadouts/weapons/shields are read from retail INI through
+  `fldata::Vfs` (never copied into the repo); the Li01 slice uses shiparch
+  types `li_fighter` / `li_elite`, player `bw_fighter`, with
+  `loadouts.ini`, `weapon_equip.ini` and `st_equip.ini` values.
+- Patrols are lightweight pure state in `fldata::npc` (3 NPCs, 2 circular
+  two-waypoint routes around cached system objects, obstacle radii, 800 m
+  engage, 600 m fire); the Vulkan renderer draws the existing ship CMP
+  meshes with per-frame transforms and two tiny shared octahedron meshes
+  for projectiles/explosions. No new texture or asset files were added.
+- Player FIRE is hold-to-fire; because there is no mouse crosshair, player
+  bolts converge on the nearest hostile inside a 60-degree forward cone
+  (and fall back to straight forward otherwise).
+- NPC death removes the ship immediately, shows an orange octahedron
+  explosion placeholder for 0.8 s, respawns after 8 s at the route start;
+  player death restores hull/shield and resets flight pose to the captured
+  Li01 Manhattan-approach spawn pose.

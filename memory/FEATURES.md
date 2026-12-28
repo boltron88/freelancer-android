@@ -99,11 +99,18 @@ commodities, factions, missions) with verified/total per category.
 - [ ] Guns/turrets, missiles, torpedoes, mines, countermeasures,
       shields, hull/component damage, fuses/debris, explosions,
       collisions, hazards, cloaking, HUD, NPC AI, difficulty scaling
+      (TASK-0017 Li01 slice VERIFIED: NPC patrol guns, red/cyan projectiles,
+      shield-then-hull damage, orange explosion placeholder, kill/respawn
+      8 s events, player HUD, FIRE hold; see `reports/SESSION-0017.md`;
+      missiles/mines/fuses/debris/other NPC types NOT-STARTED)
 
 ## Universe simulation
 - [ ] Encounters, patrols, traders, police contraband scans,
       faction reputation + bribes, level/net-worth, statistics,
       news/rumours, wreck salvage, mining
+      (TASK-0017 Li01 slice VERIFIED: 3 Liberty patrol NPCs on 2 circular
+      routes with obstacle avoidance; other systems/patrol traffic,
+      traders and faction logic NOT-STARTED)
 
 ## Bases & economy (T2)
 - [ ] Bar/ship/equipment/commodity rooms, NPC dialogue, job board,

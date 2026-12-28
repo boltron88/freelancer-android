@@ -1,0 +1,517 @@
+12-29 10:42:13.277  2818  2859 I FLANDROID: npc catalog: player=bw_fighter guns=3 dmg=113.8 muzzle=600 | fighter=li_fighter dmg=20.4 shield=821 | elite=li_elite dmg=24.9 shield=1124
+12-29 10:42:13.298  2818  2859 I FLANDROID: npc init: Li01 types=2 npcs=3 obstacles=139 routes=4/4
+12-29 10:42:13.298  2818  2859 I FLANDROID: npc spawn[0] Patrol Alpha type=li_fighter pos=(-35860,152,-23514) route=4 wp=1 hull=1300 shield=821
+12-29 10:42:13.298  2818  2859 I FLANDROID: npc spawn[1] Patrol Bravo type=li_fighter pos=(-35700,187,-23394) route=4 wp=1 hull=1300 shield=821
+12-29 10:42:13.298  2818  2859 I FLANDROID: npc spawn[2] Elite One type=li_elite pos=(-35980,172,-23464) route=4 wp=1 hull=1600 shield=1124
+12-29 10:42:14.475  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:14.574  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:14.824  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:14.958  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:15.008  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1104
+12-29 10:42:15.058  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:15.158  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1083
+12-29 10:42:15.247  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=230 tris=26471 | combat HULL=1800 SHIELD=1083 NPCs=3 kills=0
+12-29 10:42:15.292  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1058
+12-29 10:42:15.308  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:15.425  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1038
+12-29 10:42:15.441  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:15.542  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:15.592  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1017
+12-29 10:42:15.709  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=993
+12-29 10:42:15.792  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:15.858  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=972
+12-29 10:42:15.926  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:16.025  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:16.025  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=952
+12-29 10:42:16.145  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=927
+12-29 10:42:16.275  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:16.275  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=906
+12-29 10:42:16.408  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:16.442  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=886
+12-29 10:42:16.509  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:16.558  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=861
+12-29 10:42:16.709  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=841
+12-29 10:42:16.760  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:16.859  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=820
+12-29 10:42:16.892  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:16.975  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=795
+12-29 10:42:16.992  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:17.111  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=775
+12-29 10:42:17.242  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:17.244  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=228 tris=26439 | combat HULL=1800 SHIELD=775 NPCs=3 kills=0
+12-29 10:42:17.292  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=755
+12-29 10:42:17.375  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:17.411  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=730
+12-29 10:42:17.475  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:17.543  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=709
+12-29 10:42:17.709  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=689
+12-29 10:42:17.726  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:17.826  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=664
+12-29 10:42:17.859  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:17.959  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:17.976  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=644
+12-29 10:42:18.125  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=623
+12-29 10:42:18.210  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:18.242  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=598
+12-29 10:42:18.343  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:18.559  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=578
+12-29 10:42:18.692  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:18.692  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=553
+12-29 10:42:18.826  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:18.976  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=533
+12-29 10:42:19.247  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=213 tris=25619 | combat HULL=1800 SHIELD=533 NPCs=3 kills=0
+12-29 10:42:19.309  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:19.393  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=512
+12-29 10:42:19.793  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:19.809  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=492
+12-29 10:42:20.277  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:20.277  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=471
+12-29 10:42:21.248  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=180 tris=23508 | combat HULL=1800 SHIELD=471 NPCs=3 kills=0
+12-29 10:42:22.777  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:23.244  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=451
+12-29 10:42:23.244  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:23.249  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=1800 SHIELD=451 NPCs=3 kills=0
+12-29 10:42:23.677  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=431
+12-29 10:42:23.727  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:24.094  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=410
+12-29 10:42:24.210  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:24.511  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=390
+12-29 10:42:24.577  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:24.694  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:24.944  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=369
+12-29 10:42:25.061  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:25.177  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:25.177  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=345
+12-29 10:42:25.249  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=182 tris=23540 | combat HULL=1800 SHIELD=345 NPCs=3 kills=0
+12-29 10:42:25.361  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=324
+12-29 10:42:25.544  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:25.611  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=299
+12-29 10:42:25.661  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:25.777  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=279
+12-29 10:42:26.028  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:26.028  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=254
+12-29 10:42:26.144  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:26.211  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=234
+12-29 10:42:26.461  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=209
+12-29 10:42:26.511  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:26.628  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:26.661  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=188
+12-29 10:42:26.761  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:26.878  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=163
+12-29 10:42:26.995  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:27.244  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:27.250  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=182 tris=23540 | combat HULL=1800 SHIELD=163 NPCs=3 kills=0
+12-29 10:42:27.311  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=138
+12-29 10:42:27.444  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=118
+12-29 10:42:27.478  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:27.728  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:27.728  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=93
+12-29 10:42:27.878  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=73
+12-29 10:42:27.961  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:28.145  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=48
+12-29 10:42:28.211  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:28.295  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=27
+12-29 10:42:28.446  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:28.562  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=3
+12-29 10:42:28.695  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:28.712  2818  2859 I FLANDROID: npc: player hit hull=1782 shield=0
+12-29 10:42:28.928  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:28.995  2818  2859 I FLANDROID: npc: player hit hull=1757 shield=0
+12-29 10:42:29.145  2818  2859 I FLANDROID: npc: player hit hull=1737 shield=0
+12-29 10:42:29.178  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:29.250  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=1737 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:29.412  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:29.412  2818  2859 I FLANDROID: npc: player hit hull=1712 shield=0
+12-29 10:42:29.562  2818  2859 I FLANDROID: npc: player hit hull=1692 shield=0
+12-29 10:42:29.662  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:29.979  2818  2859 I FLANDROID: npc: player hit hull=1671 shield=0
+12-29 10:42:30.145  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:30.412  2818  2859 I FLANDROID: npc: player hit hull=1651 shield=0
+12-29 10:42:30.629  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:30.829  2818  2859 I FLANDROID: npc: player hit hull=1630 shield=0
+12-29 10:42:31.112  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:31.246  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:31.246  2818  2859 I FLANDROID: npc: player hit hull=1610 shield=0
+12-29 10:42:31.253  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=1610 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:31.599  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:31.679  2818  2859 I FLANDROID: npc: player hit hull=1590 shield=0
+12-29 10:42:31.712  2818  2859 I FLANDROID: npc: player hit hull=1569 shield=0
+12-29 10:42:31.729  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:32.079  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:32.096  2818  2859 I FLANDROID: npc: player hit hull=1549 shield=0
+12-29 10:42:32.146  2818  2859 I FLANDROID: npc: player hit hull=1528 shield=0
+12-29 10:42:32.212  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:32.562  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:32.562  2818  2859 I FLANDROID: npc: player hit hull=1508 shield=0
+12-29 10:42:32.562  2818  2859 I FLANDROID: npc: player hit hull=1488 shield=0
+12-29 10:42:32.696  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:32.996  2818  2859 I FLANDROID: npc: player hit hull=1467 shield=0
+12-29 10:42:33.179  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:33.251  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=195 tris=24328 | combat HULL=1467 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:33.413  2818  2859 I FLANDROID: npc: player hit hull=1447 shield=0
+12-29 10:42:33.663  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:33.830  2818  2859 I FLANDROID: npc: player hit hull=1426 shield=0
+12-29 10:42:34.147  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:34.263  2818  2859 I FLANDROID: npc: player hit hull=1406 shield=0
+12-29 10:42:34.630  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:34.680  2818  2859 I FLANDROID: npc: player hit hull=1386 shield=0
+12-29 10:42:35.253  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=208 tris=25116 | combat HULL=1386 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:35.363  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:35.847  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:35.947  2818  2859 I FLANDROID: npc: player hit hull=1361 shield=0
+12-29 10:42:36.330  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:36.381  2818  2859 I FLANDROID: npc: player hit hull=1336 shield=0
+12-29 10:42:36.814  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:36.814  2818  2859 I FLANDROID: npc: player hit hull=1311 shield=0
+12-29 10:42:37.231  2818  2859 I FLANDROID: npc: player hit hull=1286 shield=0
+12-29 10:42:37.253  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=208 tris=25116 | combat HULL=1286 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:37.297  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:37.647  2818  2859 I FLANDROID: npc: player hit hull=1261 shield=0
+12-29 10:42:37.782  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:38.081  2818  2859 I FLANDROID: npc: player hit hull=1236 shield=0
+12-29 10:42:38.264  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:38.498  2818  2859 I FLANDROID: npc: player hit hull=1211 shield=0
+12-29 10:42:38.748  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:38.848  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:38.914  2818  2859 I FLANDROID: npc: player hit hull=1186 shield=0
+12-29 10:42:39.231  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:39.254  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=210 tris=25148 | combat HULL=1186 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:39.334  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:39.348  2818  2859 I FLANDROID: npc: player hit hull=1161 shield=0
+12-29 10:42:39.515  2818  2859 I FLANDROID: npc: player hit hull=1141 shield=0
+12-29 10:42:39.565  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:39.715  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:39.765  2818  2859 I FLANDROID: npc: player hit hull=1116 shield=0
+12-29 10:42:39.815  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:39.950  2818  2859 I FLANDROID: npc: player hit hull=1096 shield=0
+12-29 10:42:40.031  2818  2859 I FLANDROID: npc: player hit hull=1075 shield=0
+12-29 10:42:40.048  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:40.198  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:40.199  2818  2859 I FLANDROID: npc: player hit hull=1050 shield=0
+12-29 10:42:40.298  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:40.365  2818  2859 I FLANDROID: npc: player hit hull=1030 shield=0
+12-29 10:42:40.465  2818  2859 I FLANDROID: npc: player hit hull=1010 shield=0
+12-29 10:42:40.532  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:40.782  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:40.782  2818  2859 I FLANDROID: npc: player hit hull=989 shield=0
+12-29 10:42:40.886  2818  2859 I FLANDROID: npc: player hit hull=969 shield=0
+12-29 10:42:41.016  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:41.203  2818  2859 I FLANDROID: npc: player hit hull=948 shield=0
+12-29 10:42:41.252  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=228 tris=26439 | combat HULL=948 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:41.265  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:41.315  2818  2859 I FLANDROID: npc: player hit hull=928 shield=0
+12-29 10:42:41.499  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:41.632  2818  2859 I FLANDROID: npc: player hit hull=908 shield=0
+12-29 10:42:41.732  2818  2859 I FLANDROID: npc: player hit hull=887 shield=0
+12-29 10:42:41.749  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:41.982  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:42.048  2818  2859 I FLANDROID: npc: player hit hull=867 shield=0
+12-29 10:42:42.149  2818  2859 I FLANDROID: npc: player hit hull=846 shield=0
+12-29 10:42:42.232  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:42.465  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:42.485  2818  2859 I FLANDROID: npc: player hit hull=826 shield=0
+12-29 10:42:42.582  2818  2859 I FLANDROID: npc: player hit hull=806 shield=0
+12-29 10:42:42.715  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:42.899  2818  2859 I FLANDROID: npc: player hit hull=785 shield=0
+12-29 10:42:42.949  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:42.999  2818  2859 I FLANDROID: npc: player hit hull=765 shield=0
+12-29 10:42:43.199  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:43.255  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=209 tris=25132 | combat HULL=765 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:43.316  2818  2859 I FLANDROID: npc: player hit hull=744 shield=0
+12-29 10:42:43.682  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:43.749  2818  2859 I FLANDROID: npc: player hit hull=724 shield=0
+12-29 10:42:44.166  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:44.166  2818  2859 I FLANDROID: npc: player hit hull=704 shield=0
+12-29 10:42:45.252  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=180 tris=23508 | combat HULL=704 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:46.002  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:46.483  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:46.583  2818  2859 I FLANDROID: npc: player hit hull=679 shield=0
+12-29 10:42:46.967  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:47.017  2818  2859 I FLANDROID: npc: player hit hull=654 shield=0
+12-29 10:42:47.253  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=654 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:47.450  2818  2859 I FLANDROID: npc: player hit hull=629 shield=0
+12-29 10:42:47.450  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:47.750  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:47.867  2818  2859 I FLANDROID: npc: player hit hull=604 shield=0
+12-29 10:42:47.934  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:48.200  2818  2859 I FLANDROID: npc: player hit hull=584 shield=0
+12-29 10:42:48.234  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:48.283  2818  2859 I FLANDROID: npc: player hit hull=559 shield=0
+12-29 10:42:48.417  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:48.634  2818  2859 I FLANDROID: npc: player hit hull=538 shield=0
+12-29 10:42:48.717  2818  2859 I FLANDROID: npc: player hit hull=513 shield=0
+12-29 10:42:48.717  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:48.901  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:49.067  2818  2859 I FLANDROID: npc: player hit hull=493 shield=0
+12-29 10:42:49.134  2818  2859 I FLANDROID: npc: player hit hull=468 shield=0
+12-29 10:42:49.200  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:49.256  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=181 tris=23524 | combat HULL=468 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:49.384  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:49.484  2818  2859 I FLANDROID: npc: player hit hull=448 shield=0
+12-29 10:42:49.550  2818  2859 I FLANDROID: npc: player hit hull=423 shield=0
+12-29 10:42:49.684  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:49.867  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:49.901  2818  2859 I FLANDROID: npc: player hit hull=402 shield=0
+12-29 10:42:49.984  2818  2859 I FLANDROID: npc: player hit hull=378 shield=0
+12-29 10:42:50.167  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:50.334  2818  2859 I FLANDROID: npc: player hit hull=357 shield=0
+12-29 10:42:50.351  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:50.401  2818  2859 I FLANDROID: npc: player hit hull=332 shield=0
+12-29 10:42:50.651  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:50.684  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:50.751  2818  2859 I FLANDROID: npc: player hit hull=312 shield=0
+12-29 10:42:50.834  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:50.834  2818  2859 I FLANDROID: npc: player hit hull=287 shield=0
+12-29 10:42:51.135  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:51.170  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:51.170  2818  2859 I FLANDROID: npc: player hit hull=267 shield=0
+12-29 10:42:51.255  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=201 tris=24847 | combat HULL=267 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:51.334  2818  2859 I FLANDROID: npc: player hit hull=246 shield=0
+12-29 10:42:51.651  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:51.768  2818  2859 I FLANDROID: npc: player hit hull=226 shield=0
+12-29 10:42:52.134  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:52.184  2818  2859 I FLANDROID: npc: player hit hull=205 shield=0
+12-29 10:42:52.305  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:52.551  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:52.601  2818  2859 I FLANDROID: npc: player hit hull=185 shield=0
+12-29 10:42:52.618  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:52.801  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:53.035  2818  2859 I FLANDROID: npc: player hit hull=165 shield=0
+12-29 10:42:53.051  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:53.101  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:53.254  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=193 tris=23716 | combat HULL=165 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:53.302  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:53.451  2818  2859 I FLANDROID: npc: player hit hull=144 shield=0
+12-29 10:42:53.551  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:53.585  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:53.801  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:53.871  2818  2859 I FLANDROID: npc: player hit hull=124 shield=0
+12-29 10:42:54.037  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:54.068  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:54.302  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:54.302  2818  2859 I FLANDROID: npc: player hit hull=103 shield=0
+12-29 10:42:54.535  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:54.535  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:54.718  2818  2859 I FLANDROID: npc: player hit hull=83 shield=0
+12-29 10:42:54.802  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:55.035  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:55.052  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:55.137  2818  2859 I FLANDROID: npc: player hit hull=63 shield=0
+12-29 10:42:55.257  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=192 tris=23700 | combat HULL=63 SHIELD=0 NPCs=3 kills=0
+12-29 10:42:55.285  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:55.506  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:55.535  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:55.568  2818  2859 I FLANDROID: npc: player hit hull=42 shield=0
+12-29 10:42:55.785  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:55.785  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:56.002  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:42:56.002  2818  2859 I FLANDROID: npc: player hit hull=22 shield=0
+12-29 10:42:56.035  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:56.235  2818  2859 I FLANDROID: npc: player hit hull=1 shield=0
+12-29 10:42:56.269  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:56.285  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:56.469  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:56.535  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:56.669  2818  2859 I FLANDROID: npc: player hit hull=0 shield=0
+12-29 10:42:56.669  2818  2859 I FLANDROID: npc: player destroyed at Manhattan
+12-29 10:42:56.669  2818  2859 I FLANDROID: npc: player respawn
+12-29 10:42:56.669  2818  2859 I FLANDROID: npc: player respawned at Manhattan approach
+12-29 10:42:56.752  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:56.786  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:56.819  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1300 shield=707
+12-29 10:42:56.819  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1300 shield=593
+12-29 10:42:56.819  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1300 shield=480
+12-29 10:42:56.953  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:57.036  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:57.053  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1099
+12-29 10:42:57.086  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1079
+12-29 10:42:57.103  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1300 shield=366
+12-29 10:42:57.103  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1300 shield=252
+12-29 10:42:57.103  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1300 shield=138
+12-29 10:42:57.236  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:57.255  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=189 tris=23652 | combat HULL=1800 SHIELD=1079 NPCs=3 kills=0
+12-29 10:42:57.286  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:57.403  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1300 shield=24
+12-29 10:42:57.403  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1211 shield=0
+12-29 10:42:57.403  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=1097 shield=0
+12-29 10:42:57.436  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:57.470  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1054
+12-29 10:42:57.519  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1033
+12-29 10:42:57.536  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:57.703  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=983 shield=0
+12-29 10:42:57.703  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=869 shield=0
+12-29 10:42:57.703  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=755 shield=0
+12-29 10:42:57.719  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:57.786  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:57.902  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=1008
+12-29 10:42:57.919  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:57.937  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=988
+12-29 10:42:58.002  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=642 shield=0
+12-29 10:42:58.002  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=528 shield=0
+12-29 10:42:58.002  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=414 shield=0
+12-29 10:42:58.035  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:58.202  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:58.286  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:58.302  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=300 shield=0
+12-29 10:42:58.302  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=186 shield=0
+12-29 10:42:58.302  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=73 shield=0
+12-29 10:42:58.319  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=963
+12-29 10:42:58.354  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=943
+12-29 10:42:58.402  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:58.536  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:58.586  2818  2859 I FLANDROID: npc: hit Patrol Alpha hull=0 shield=0
+12-29 10:42:58.586  2818  2859 I FLANDROID: npc: explode Patrol Alpha
+12-29 10:42:58.586  2818  2859 I FLANDROID: npc: kill Patrol Alpha
+12-29 10:42:58.686  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:58.753  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=918
+12-29 10:42:58.786  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=897
+12-29 10:42:58.786  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:58.886  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:59.036  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:59.169  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=873
+12-29 10:42:59.170  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:42:59.219  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=852
+12-29 10:42:59.256  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=192 tris=23700 | combat HULL=1800 SHIELD=852 NPCs=2 kills=1
+12-29 10:42:59.287  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:59.370  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:42:59.536  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:59.587  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=827
+12-29 10:42:59.788  2818  2859 I FLANDROID: npc: player fire
+12-29 10:42:59.823  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1300 shield=707
+12-29 10:42:59.823  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1300 shield=593
+12-29 10:42:59.839  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1300 shield=480
+12-29 10:42:59.855  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:43:00.021  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=802
+12-29 10:43:00.037  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:00.120  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1300 shield=366
+12-29 10:43:00.120  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1300 shield=252
+12-29 10:43:00.120  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1300 shield=138
+12-29 10:43:00.288  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:00.339  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:43:00.422  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1300 shield=24
+12-29 10:43:00.422  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1211 shield=0
+12-29 10:43:00.422  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=1097 shield=0
+12-29 10:43:00.437  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=777
+12-29 10:43:00.537  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:00.720  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=983 shield=0
+12-29 10:43:00.720  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=869 shield=0
+12-29 10:43:00.720  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=755 shield=0
+12-29 10:43:00.787  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:00.820  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:43:00.854  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=753
+12-29 10:43:01.004  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=642 shield=0
+12-29 10:43:01.004  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=528 shield=0
+12-29 10:43:01.020  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=414 shield=0
+12-29 10:43:01.037  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:01.259  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=216 tris=25667 | combat HULL=1800 SHIELD=753 NPCs=2 kills=1
+12-29 10:43:01.288  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:01.305  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:43:01.305  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=300 shield=0
+12-29 10:43:01.305  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=186 shield=0
+12-29 10:43:01.305  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=728
+12-29 10:43:01.322  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=73 shield=0
+12-29 10:43:01.538  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:01.538  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=1010
+12-29 10:43:01.538  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=896
+12-29 10:43:01.538  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=783
+12-29 10:43:01.607  2818  2859 I FLANDROID: npc: hit Patrol Bravo hull=0 shield=0
+12-29 10:43:01.607  2818  2859 I FLANDROID: npc: explode Patrol Bravo
+12-29 10:43:01.607  2818  2859 I FLANDROID: npc: kill Patrol Bravo
+12-29 10:43:01.788  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:01.804  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=669
+12-29 10:43:01.804  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=555
+12-29 10:43:01.804  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=441
+12-29 10:43:02.037  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:02.104  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=327
+12-29 10:43:02.104  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=214
+12-29 10:43:02.104  2818  2859 I FLANDROID: npc: hit Elite One hull=1600 shield=100
+12-29 10:43:02.287  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:02.388  2818  2859 I FLANDROID: npc: hit Elite One hull=1586 shield=0
+12-29 10:43:02.388  2818  2859 I FLANDROID: npc: hit Elite One hull=1472 shield=0
+12-29 10:43:02.388  2818  2859 I FLANDROID: npc: hit Elite One hull=1358 shield=0
+12-29 10:43:02.539  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:02.688  2818  2859 I FLANDROID: npc: hit Elite One hull=1245 shield=0
+12-29 10:43:02.688  2818  2859 I FLANDROID: npc: hit Elite One hull=1131 shield=0
+12-29 10:43:02.688  2818  2859 I FLANDROID: npc: hit Elite One hull=1017 shield=0
+12-29 10:43:02.788  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:02.988  2818  2859 I FLANDROID: npc: hit Elite One hull=903 shield=0
+12-29 10:43:02.988  2818  2859 I FLANDROID: npc: hit Elite One hull=789 shield=0
+12-29 10:43:02.988  2818  2859 I FLANDROID: npc: hit Elite One hull=676 shield=0
+12-29 10:43:03.038  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:03.262  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=202 tris=24863 | combat HULL=1800 SHIELD=728 NPCs=1 kills=2
+12-29 10:43:03.288  2818  2859 I FLANDROID: npc: hit Elite One hull=562 shield=0
+12-29 10:43:03.288  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:03.288  2818  2859 I FLANDROID: npc: hit Elite One hull=448 shield=0
+12-29 10:43:03.288  2818  2859 I FLANDROID: npc: hit Elite One hull=334 shield=0
+12-29 10:43:03.540  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:03.589  2818  2859 I FLANDROID: npc: hit Elite One hull=220 shield=0
+12-29 10:43:03.589  2818  2859 I FLANDROID: npc: hit Elite One hull=107 shield=0
+12-29 10:43:03.589  2818  2859 I FLANDROID: npc: hit Elite One hull=0 shield=0
+12-29 10:43:03.589  2818  2859 I FLANDROID: npc: explode Elite One
+12-29 10:43:03.589  2818  2859 I FLANDROID: npc: kill Elite One
+12-29 10:43:03.790  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:04.040  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:04.290  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:04.540  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:04.790  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:05.040  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:05.262  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=192 tris=23700 | combat HULL=1800 SHIELD=729 NPCs=0 kills=3
+12-29 10:43:05.290  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:05.541  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:05.790  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:06.040  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:06.290  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:06.542  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:06.609  2818  2859 I FLANDROID: npc: npc respawn Patrol Alpha
+12-29 10:43:06.791  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:07.041  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:07.264  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=206 tris=24504 | combat HULL=1800 SHIELD=731 NPCs=1 kills=3
+12-29 10:43:07.290  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:07.540  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:07.758  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:07.792  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:08.042  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:08.242  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:08.291  2818  2859 I FLANDROID: npc: player fire
+12-29 10:43:08.458  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=711
+12-29 10:43:08.725  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:08.891  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=691
+12-29 10:43:09.210  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:09.263  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=199 tris=24392 | combat HULL=1800 SHIELD=691 NPCs=1 kills=3
+12-29 10:43:09.310  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=671
+12-29 10:43:09.609  2818  2859 I FLANDROID: npc: npc respawn Patrol Bravo
+12-29 10:43:09.692  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:09.726  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=650
+12-29 10:43:10.159  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=630
+12-29 10:43:10.175  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:10.576  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=609
+12-29 10:43:10.610  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:43:10.659  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:10.992  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=589
+12-29 10:43:11.077  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=569
+12-29 10:43:11.110  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:43:11.143  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:11.265  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=210 tris=25148 | combat HULL=1800 SHIELD=569 NPCs=2 kills=3
+12-29 10:43:11.411  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=548
+12-29 10:43:11.509  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=528
+12-29 10:43:11.592  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:43:11.592  2818  2859 I FLANDROID: npc: npc respawn Elite One
+12-29 10:43:11.627  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:11.843  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=507
+12-29 10:43:11.928  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=487
+12-29 10:43:12.076  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:43:12.116  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:12.260  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=467
+12-29 10:43:12.360  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=446
+12-29 10:43:12.559  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:43:12.592  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:12.609  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:43:12.693  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=426
+12-29 10:43:12.777  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=405
+12-29 10:43:13.027  2818  2859 I FLANDROID: npc: npc fire Patrol Bravo
+12-29 10:43:13.077  2818  2859 I FLANDROID: npc: npc fire Patrol Alpha
+12-29 10:43:13.077  2818  2859 I FLANDROID: npc: npc fire Elite One
+12-29 10:43:13.094  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=385
+12-29 10:43:13.143  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=360
+12-29 10:43:13.209  2818  2859 I FLANDROID: npc: player hit hull=1800 shield=340
+12-29 10:43:13.267  2818  2859 I FLANDROID: flight: Flight: speed=0 m/s pos=(-35763, 300, -23050) yaw=0.00 pitch=0.00 roll=0.00 | nearest Li01_08 2548 m | fps=60 draws=228 tris=26439 | combat HULL=1800 SHIELD=340 NPCs=3 kills=3
