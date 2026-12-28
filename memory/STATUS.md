@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0004 complete)
+Last updated: 2026-12-28 (TASK-0005 complete)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
@@ -8,7 +8,8 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0002 hello-Vulkan spike complete; native ARM64 Vulkan APK builds in Termux, installs, launches and renders on SM-S908E. Evidence in `reports/SESSION-0002.md` and `reports/SESSION-0002-hello-vulkan.png`.
 - **VERIFIED** — TASK-0003 text INI parser complete: `engine/fldata` library, host CTest tests (1/1 passed), arm64-v8a compilation in APK build, and read-only real-file validation; evidence in `reports/SESSION-0003.md`.
 - **VERIFIED** — TASK-0004 BINI binary INI decoder complete: decodes into `fldata::IniDocument` with typed values, preserves order/duplicates, diagnostics on malformed input; synthetic tests pass, 1,251/1,251 retail BINI `.ini` files decode with 0 diagnostics, arm64-v8a APK builds; evidence in `reports/SESSION-0004.md`.
-- **NOT-STARTED** — UTF/CMP/MAT parsing, importer, VFS.
+- **VERIFIED** — TASK-0005 UTF container parser complete: full 0x2C and compact 0x0C entries, metadata/timestamps/name dictionary/data spans, case-insensitive path lookup, malformed-input diagnostics; synthetic tests pass, all 2,068 retail `.cmp`/`.3db`/`.mat`/`.utf` containers parse with 0 diagnostics (198,397 nodes / 130,272 leaves), arm64-v8a APK builds; evidence in `reports/SESSION-0005.md`.
+- **NOT-STARTED** — CMP/3DB/MAT parsing, importer, VFS.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
 ## Verified
@@ -27,9 +28,11 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0004 BINI decoder unblocks reading retail shiparch/equipment/universe: all 1,251 BINI files decoded with 0 diagnostics; all 1,255 retail `.ini` totals files=1255 bini=1251 text=4 sections=70333 keys=515061 diagnostics=53 ok=1252 failed=3 (3 legacy text failures: dacom.ini 34, dacomsrv.ini 18, freelancer.ini 1). Spot-checks: shiparch.ini 472/7009/0, goods.ini 168/1640/0, universe.ini 251/1630/0.
 - **VERIFIED** — TASK-0004 format sources recorded before use in `THIRD_PARTY.md`: skeeto/binitools README (Unlicense), treewyrm/freelancer docs/modules/INI.md (MIT); no code copied.
 - **VERIFIED** — TASK-0004 host tests pass (CTest 1/1, 0 warnings; existing text tests unchanged; synthetic BINI valid/malformed tests included) and `./gradlew assembleDebug` exit 0 with arm64-v8a `libfldata.a` and `app-debug.apk` (1,895,485 bytes). Device install/launch not re-run for this library-only task, NOT-STARTED.
+- **VERIFIED** — TASK-0005 UTF parser: sources recorded before use in `THIRD_PARTY.md` (treewyrm/freelancer UTF.md MIT; Freelancer-Decomp readfile.md Unlicense); no code copied. Retail corpus: 2,068/2,068 `.cmp`/`.3db`/`.mat`/`.utf` files parse with 0 diagnostics; header +0x10 ignored (38 files nonzero, not a root offset).
+- **VERIFIED** — TASK-0005 host tests pass (CTest 2/2: `ini_test`, `utf_test`; synthetic full/compact/empty/malformed/deep/wide cases) and `./gradlew assembleDebug` exit 0 with arm64-v8a `libfldata.a`.
 - **VERIFIED** — GitHub Actions run `52190814700` on TASK-0003 commit `ec6e959`: `host-tests` job passed in 5s (CMake configure/build/CTest) and `build` job passed in 1m15s (debug APK + artifact).
 - **VERIFIED** — GitHub Actions run `52194894510` on TASK-0004 commit `b77276d`: `host-tests` job passed and `build` job passed in 59s (debug APK + artifact upload).
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
-Architecture decision in `memory/DECISIONS.md` remains open; next data-layer items are UTF/CMP/MAT parsing and importer/VFS; await next brief from reviewer.
+Architecture decision in `memory/DECISIONS.md` remains open; next data-layer items are CMP/3DB/MAT parsing and importer/VFS; await next brief from reviewer.

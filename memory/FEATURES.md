@@ -21,8 +21,8 @@ commodities, factions, missions) with verified/total per category.
       stable error codes, transactional import
 - [ ] Case-insensitive VFS with overlay precedence
 - [ ] Parse INI/UTF/CMP/3DB/MAT; render one real ship/station textured
-      (text + BINI INI parser VERIFIED TASK-0003/TASK-0004; importer,
-       UTF/CMP/3DB/MAT and render NOT-STARTED)
+      (text + BINI INI parser VERIFIED TASK-0003/TASK-0004; UTF parser
+       VERIFIED TASK-0005; importer, CMP/3DB/MAT and render NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
 
 ## Front end
