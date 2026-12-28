@@ -88,5 +88,6 @@ animation or hardpoints.
   `fldata/CMakeFiles/fldata.dir/src/geometry.cpp.o` and `libfldata.a`.
 - **NOT-STARTED** — Device install/launch for this library-only task (not
   required; library code has no new UI behavior).
-- **IMPLEMENTED-UNVERIFIED** — GitHub Actions green result is recorded in the
-  follow-up commit after push.
+- **VERIFIED** — GitHub Actions run `52200587897` on commit `9dff0a1`:
+  `host-tests` passed in 26s (CMake configure/build/CTest, 3/3) and `build`
+  passed in 1m 9s (debug APK + artifact upload).

@@ -38,6 +38,7 @@ M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — TASK-0006 host tests pass (CTest 3/3: `ini_test`, `utf_test`, `geometry_test`; synthetic UTF+VMesh covering 0x102/0x142 vertex formats, multi-group material references, normals/UV direct decode, MultiLevel/wire, Cmpnd joints, malformed/truncated errors). Retail FVF histogram: `0x002=2 0x012=21 0x102=86 0x112=1495 0x142=58 0x152=11 0x212=501 0x252=4`; all primitive 4 (triangle list); joints fixed=4370 prismatic=504 revolute=425 sphere=17.
 - **VERIFIED** — TASK-0006 named ship sample `SHIPS/BORDER_WORLD/BW_FIGHTER/bw_fighter.cmp`: meshes=3 groups=38 vertices=3313 triangles=1150 fragments=7 levels=21 wires=7 parts=7 joints=6; `EQUIPMENT/MODELS/CARTS/br_cart.3db`: mesh=1 groups=5 vertices=508 triangles=278.
 - **VERIFIED** — TASK-0006 `./gradlew assembleDebug` exit 0, `BUILD SUCCESSFUL in 1m 12s`; arm64-v8a `fldata` object `geometry.cpp.o` and `libfldata.a` built.
+- **VERIFIED** — GitHub Actions run `52200587897` on TASK-0006 commit `9dff0a1`: `host-tests` job passed in 26s (CMake configure/build/CTest) and `build` job passed in 1m 9s (debug APK + artifact upload).
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
