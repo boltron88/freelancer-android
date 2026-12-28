@@ -231,6 +231,9 @@ bool loadSystem(Vfs& vfs, const std::string& nickname, SystemDefinition& out,
         obj.nickname = entryString(sec, "nickname");
         obj.archetype = entryString(sec, "Archetype");
         obj.base = entryString(sec, "base");
+        obj.prevRing = entryString(sec, "prev_ring");
+        obj.nextRing = entryString(sec, "next_ring");
+        obj.tradelaneSpaceName = entryString(sec, "tradelane_space_name");
         {
             std::string raw = entryString(sec, "goto");
             std::vector<std::string> parts;
@@ -274,6 +277,7 @@ bool loadSystem(Vfs& vfs, const std::string& nickname, SystemDefinition& out,
                 std::string typeLow = lowerAscii(a.type);
                 obj.isJumpGate = typeLow == "jump_gate";
                 obj.isJumpHole = typeLow == "jump_hole";
+                obj.isTradelaneRing = typeLow == "tradelane_ring";
                 if (a.modelRaw.empty()) {
                     obj.error = "archetype has no DA_archetype: " + obj.archetype;
                 } else {

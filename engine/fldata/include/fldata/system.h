@@ -25,6 +25,11 @@ struct SystemObject {
     std::string gotoSystem;
     std::string gotoObject;
     std::string gotoEffect;
+    // Tradelane rings (archetype type TRADELANE_RING) chain via nicknames.
+    bool isTradelaneRing = false;
+    std::string prevRing;
+    std::string nextRing;
+    std::string tradelaneSpaceName;
     bool isJump() const { return isJumpGate || isJumpHole; }
     bool canJump() const { return isJump() && !gotoSystem.empty(); }
     float pos[3] = {0.0f, 0.0f, 0.0f};

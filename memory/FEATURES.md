@@ -63,9 +63,12 @@ commodities, factions, missions) with verified/total per category.
        (`reports/SESSION-0014.md`,
        `reports/evidence/session14_01_target.png` through
        `session14_06_after_launch.png`), `docking_test` CTest 8/8 passed;
-       full docking path animation, base interiors, tradelane travel/NPCs/
-       AI/missions/audio/other system spawn UI NOT-STARTED; animated/palette
-       textures, ship picker and general ship animation NOT-STARTED)
+       TASK-0016 tradelane travel Li01 VERIFIED (ring graph, target/HUD,
+       forward/reverse transit, early exit, regression checks; see
+       `reports/SESSION-0016.md`); full docking path animation, base
+       interiors, tradelane disruption/NPC traffic, AI/missions/audio/other
+       system spawn UI NOT-STARTED; animated/palette textures, ship picker
+       and general ship animation NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
       (touch flight VERIFIED TASK-0012; orbit/picker NOT-STARTED; diagnostics
        log IMPLEMENTED-UNVERIFIED)
@@ -83,8 +86,13 @@ commodities, factions, missions) with verified/total per category.
        vertical slice VERIFIED; TASK-0015: jump gate/hole goto data, range
        guard, fade transition, scene unload/reload with AssetStore cache,
        arrival at exit gate, return jump Li01<->Li02, load-failure return
-       VERIFIED; full docking path animation, formations, autopilot,
-       landing, trade lanes, other jump gates/holes, nav maps, waypoints,
+       VERIFIED; TASK-0016: tradelane ring graph from INI (Li01: 78 rings,
+       10 lanes), target/marker/HUD lane fields, ENTER LANE forward/reverse
+       transit with exit past far ring, EXIT LANE early exit, controls
+       restored, lifecycle mid-transit safely cancels/reloads VERIFIED on
+       SM-S908E (`reports/SESSION-0016.md`); full docking path animation,
+       formations, autopilot, landing, lane disruption/NPC traffic, other
+       systems' lanes, other jump gates/holes, nav maps, waypoints,
        scanning, tractor, loot, jettison NOT-STARTED)
 
 ## Combat & damage

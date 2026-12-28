@@ -12,6 +12,7 @@
 #include "fldata/jump.h"
 #include "fldata/material.h"
 #include "fldata/system.h"
+#include "fldata/tradelane.h"
 #include "fldata/vfs.h"
 #include "ship_shaders.h"
 
@@ -60,6 +61,10 @@ std::atomic<bool> g_cmdTarget{false};
 std::atomic<bool> g_cmdDock{false};
 std::atomic<bool> g_cmdLaunch{false};
 std::atomic<bool> g_cmdJump{false};
+std::atomic<bool> g_cmdTradelane{false};
+// Tradelane graph + transit state, owned by the render thread (guarded by g_flightMutex).
+fldata::tradelane::RingGraph g_ringGraph;
+fldata::tradelane::TransitState g_tradelane;
 // Jump sequence state, owned by the render thread.
 fldata::jump::State g_jump;
 float g_jumpStartPos[3] = {0, 0, 0};
@@ -70,6 +75,7 @@ float g_jumpFade = 0.0f;  // 0..1 flash/tunnel overlay driven in renderFrame
 float g_jumpArrivalFade = 0.0f;
 int g_jumpCount = 0;
 std::atomic<bool> g_devNearGate{false};
+std::atomic<bool> g_devNearLane{false};
 std::string g_targetInfo;
 std::string g_baseInfo;
 float g_targetScreen[5] = {0, 0, 0, 0, 0};
@@ -183,6 +189,10 @@ struct SystemObjectInfo {
     std::string gotoSystem;
     std::string gotoObject;
     std::string gotoEffect;
+    bool isTradelaneRing = false;
+    std::string prevRing;
+    std::string nextRing;
+    std::string tradelaneSpaceName;
     float pos[3] = {0, 0, 0};
     float radius = 1.0f;
     float solarRadius = 0.0f;
@@ -1673,7 +1683,7 @@ void unloadScene(Renderer& r) {
 bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
                 const std::string& shipModel, const std::string& shipMat,
                 const std::string& systemNick, const std::string& spawnNick,
-                bool gateSpawn, bool nearGate, float outSpawnPos[3], float& outYaw) {
+                bool gateSpawn, bool nearGate, bool nearLane, float outSpawnPos[3], float& outYaw) {
     unloadScene(r);
     std::vector<Vertex> allVertices;
     std::vector<uint32_t> allIndices;
@@ -1698,6 +1708,7 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
     float spawnRadius = 0.0f;
     bool spawnFound = false;
     std::vector<std::string> loadErrors;
+    std::unordered_map<std::string, int> infoByNickname;
 
     fldata::SystemDefinition def;
     std::string sysErr;
@@ -1765,15 +1776,22 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
             info.gotoSystem = obj.gotoSystem;
             info.gotoObject = obj.gotoObject;
             info.gotoEffect = obj.gotoEffect;
+            info.isTradelaneRing = obj.isTradelaneRing;
+            info.prevRing = obj.prevRing;
+            info.nextRing = obj.nextRing;
+            info.tradelaneSpaceName = obj.tradelaneSpaceName;
             for (int a = 0; a < 3; ++a) info.pos[a] = inst.center[a];
             info.radius = inst.radius;
             info.solarRadius = obj.solarRadius;
+            infoByNickname[info.nickname] = static_cast<int>(r.systemObjects.size());
             r.systemObjects.push_back(info);
             systemTrisLoaded += lm.stats.tris;
             ++loadedObjects;
             bool isJumpable = (obj.isJumpGate || obj.isJumpHole) && !obj.gotoSystem.empty() &&
                               !obj.gotoObject.empty();
-            if (!spawnFound && (nearGate ? isJumpable : obj.nickname == spawnNick)) {
+            bool isLaneStart = nearLane && obj.isTradelaneRing &&
+                               obj.prevRing.empty() && !obj.nextRing.empty();
+            if (!spawnFound && (nearLane ? isLaneStart : (nearGate ? isJumpable : obj.nickname == spawnNick))) {
                 spawnFound = true;
                 spawnName = obj.nickname;
                 for (int a = 0; a < 3; ++a) spawnTarget[a] = obj.pos[a];
@@ -1798,7 +1816,36 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
     r.indexCount = static_cast<uint32_t>(allIndices.size());
     r.modelLoaded = true;
 
-    if (gateSpawn && spawnFound) {
+    fldata::tradelane::RingGraph graph = fldata::tradelane::buildRingGraph(def);
+    for (auto& node : graph.rings) {
+        auto it = infoByNickname.find(node.nickname);
+        if (it == infoByNickname.end()) {
+            node.objectIndex = -1;
+            continue;
+        }
+        node.objectIndex = it->second;
+        for (int a = 0; a < 3; ++a) node.pos[a] = r.systemObjects[it->second].pos[a];
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_flightMutex);
+        g_ringGraph = graph;
+        g_tradelane = fldata::tradelane::TransitState{};
+    }
+    if (nearLane && !graph.lanes.empty()) {
+        const auto& lane = graph.lanes.front();
+        if (lane.rings.size() >= 2) {
+            const auto& a = graph.rings[lane.rings[0]];
+            const auto& b = graph.rings[lane.rings[1]];
+            float dir[3] = {b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]};
+            float dl = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+            if (dl < 1.0e-4f) { dir[0] = 0.0f; dir[1] = 0.0f; dir[2] = -1.0f; }
+            else { for (int a2 = 0; a2 < 3; ++a2) dir[a2] /= dl; }
+            for (int a2 = 0; a2 < 3; ++a2) outSpawnPos[a2] = a.pos[a2] - dir[a2] * 600.0f;
+            outYaw = std::atan2(dir[0], -dir[2]);
+            spawnName = a.nickname;
+            gateSpawn = false;
+        }
+    } else if (gateSpawn && spawnFound) {
         // Arrive at a safe offset outside the matching gate, facing outward.
         float dir[3] = {spawnTarget[0], spawnTarget[1], spawnTarget[2]};
         float dl = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
@@ -2054,18 +2101,30 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         }
         if (flightInfoTick % 20 == 0) {
             fldata::docking::State dockSnap;
+            fldata::tradelane::TransitState laneSnap;
+            fldata::tradelane::RingGraph graphSnap;
             int targetIdx = -1;
             {
                 std::lock_guard<std::mutex> lock(g_flightMutex);
                 dockSnap = g_dock;
                 targetIdx = g_targetIndex;
+                laneSnap = g_tradelane;
+                graphSnap = g_ringGraph;
             }
             int shownIdx = (dockSnap.phase != fldata::docking::Phase::Free && dockSnap.dockedIndex >= 0)
                                ? dockSnap.dockedIndex
                                : targetIdx;
             std::string targetInfo;
             std::string baseInfo;
-            if (jumpActive()) {
+            if (laneSnap.phase != fldata::tradelane::Phase::Idle) {
+                char lbuf[400];
+                std::snprintf(lbuf, sizeof(lbuf),
+                              "Tradelane: %s lane=%d dest=%d speed=%.0f m/s ring=%d/%d",
+                              fldata::tradelane::phaseName(laneSnap.phase), laneSnap.laneId,
+                              laneSnap.destinationTextId, laneSnap.speed, laneSnap.segment,
+                              laneSnap.path.size() > 1 ? static_cast<int>(laneSnap.path.size()) - 1 : 0);
+                targetInfo = lbuf;
+            } else if (jumpActive()) {
                 char jbuf[256];
                 std::snprintf(jbuf, sizeof(jbuf), "Jumping to %s (exit %s) ...",
                               g_jump.destSystem.c_str(), g_jump.exitObject.c_str());
@@ -2078,7 +2137,7 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                 float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
                 float surface = std::max(0.0f, dist - o.radius);
                 bool inRange = surface <= kDockSurfaceRange;
-                char tbuf[900];
+                char tbuf[1400];
                 bool jumpType = o.isJumpGate || o.isJumpHole;
                 bool jumpable = jumpType && !o.gotoSystem.empty() && !o.gotoObject.empty();
                 bool inJumpRange = jumpable && surface <= fldata::jump::kJumpRange;
@@ -2093,16 +2152,35 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                                   o.gotoEffect.empty() ? "(none)" : o.gotoEffect.c_str());
                     jumpExtra = jbuf;
                 }
+                std::string laneExtra;
+                int ringNode = graphSnap.findRingByObject(shownIdx);
+                if (ringNode >= 0) {
+                    const auto& node = graphSnap.rings[ringNode];
+                    bool inLaneRange = dist <= fldata::tradelane::kMountRange;
+                    bool canEnter = inLaneRange && dockSnap.phase == fldata::docking::Phase::Free &&
+                                    !jumpActive();
+                    char lbuf[420];
+                    std::snprintf(lbuf, sizeof(lbuf),
+                                  " | Tradelane lane=%d role=%s prev=%s next=%s origin=%d dest=%d "
+                                  "inLaneRange=%s (<=%.0f m) EnterLane=%s",
+                                  node.laneId, fldata::tradelane::roleName(node.role),
+                                  node.prevNickname.empty() ? "(none)" : node.prevNickname.c_str(),
+                                  node.nextNickname.empty() ? "(none)" : node.nextNickname.c_str(),
+                                  node.originTextId, node.destinationTextId,
+                                  inLaneRange ? "YES" : "NO", fldata::tradelane::kMountRange,
+                                  canEnter ? "YES" : "NO");
+                    laneExtra = lbuf;
+                }
                 std::snprintf(tbuf, sizeof(tbuf),
                               "Target: %s [%s/%s] base=%s ids_name=%d dockable=%s range=%.0f m "
                               "hull=%.0f m inDockRange=%s (<=%.0f m) inJumpRange=%s (<=%.0f m) | "
-                              "phase=%s | Jumpable: %s%s",
+                              "phase=%s | Jumpable: %s%s%s",
                               o.nickname.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
                               o.base.empty() ? "(none)" : o.base.c_str(), o.idsName,
                               o.dockable ? "YES" : "NO", dist, surface, inRange ? "YES" : "NO",
                               kDockSurfaceRange, inJumpRange ? "YES" : "NO", fldata::jump::kJumpRange,
                               fldata::docking::phaseName(dockSnap.phase),
-                              jumpable ? "YES" : "NO", jumpExtra.c_str());
+                              jumpable ? "YES" : "NO", jumpExtra.c_str(), laneExtra.c_str());
                 targetInfo = tbuf;
                 if (dockSnap.phase == fldata::docking::Phase::Docked) {
                     char bbuf[512];
@@ -2347,7 +2425,8 @@ void renderThread(ANativeWindow* window) {
                 float spawnYaw = 0.0f;
                 bool nearGate = g_devNearGate.load();
                 if (loadScene(r, *sceneVfs, *sceneAssets, activeModelPath, activeMaterialPath,
-                              "Li01", "Li01_08", nearGate, nearGate, spawnPos, spawnYaw)) {
+                              "Li01", "Li01_08", nearGate, nearGate, g_devNearLane.load(),
+                              spawnPos, spawnYaw)) {
                     activeSystemNick = "Li01";
                     std::lock_guard<std::mutex> lock(g_flightMutex);
                     for (int a = 0; a < 3; ++a) g_flight.pos[a] = spawnPos[a];
@@ -2384,11 +2463,13 @@ void renderThread(ANativeWindow* window) {
                     return dx * dx + dy * dy + dz * dz;
                 };
                 if (jumpActive()) g_cmdTarget.exchange(false);
+                if (g_tradelane.phase != fldata::tradelane::Phase::Idle) g_cmdTarget.exchange(false);
                 if (g_cmdTarget.exchange(false)) {
                     std::vector<int> cand;
                     for (int i = 0; i < static_cast<int>(r.systemObjects.size()); ++i) {
                         const auto& o = r.systemObjects[i];
-                        if (o.dockable || o.isJumpGate || o.isJumpHole) cand.push_back(i);
+                        if (o.dockable || o.isJumpGate || o.isJumpHole || o.isTradelaneRing)
+                            cand.push_back(i);
                     }
                     std::sort(cand.begin(), cand.end(), [&](int a, int b) {
                         float da = dist2To(a), db = dist2To(b);
@@ -2402,6 +2483,49 @@ void renderThread(ANativeWindow* window) {
                                             ? cand[0]
                                             : cand[(static_cast<size_t>(it - cand.begin()) + 1) % cand.size()];
                     }
+                }
+                bool laneActive = g_tradelane.phase != fldata::tradelane::Phase::Idle;
+                if (g_cmdTradelane.exchange(false)) {
+                    if (laneActive) {
+                        fldata::tradelane::cancel(g_tradelane);
+                        LOGI("Tradelane exit: early exit at (%.0f, %.0f, %.0f)",
+                             g_flight.pos[0], g_flight.pos[1], g_flight.pos[2]);
+                        laneActive = false;
+                    } else if (!jumpActive() && g_dock.phase == fldata::docking::Phase::Free) {
+                        int ti = g_targetIndex;
+                        if (ti >= 0 && ti < static_cast<int>(r.systemObjects.size()) &&
+                            r.systemObjects[ti].isTradelaneRing) {
+                            float fwd[3];
+                            fldata::flight::forward(g_flight, fwd);
+                            if (fldata::tradelane::requestEnter(
+                                    g_tradelane, g_ringGraph, ti, g_flight.pos, fwd,
+                                    g_flight.yaw, g_flight.pitch)) {
+                                const auto& farNode = g_ringGraph.rings[g_tradelane.path.back()];
+                                if (farNode.objectIndex >= 0) g_targetIndex = farNode.objectIndex;
+                                LOGI("Tradelane enter: lane=%d dest=%d rings=%zu speed=%.0f",
+                                     g_tradelane.laneId, g_tradelane.destinationTextId,
+                                     g_tradelane.path.size(), g_tradelane.speed);
+                                laneActive = true;
+                            } else {
+                                LOGI("Tradelane rejected: target=%s dist=%.0f m",
+                                     r.systemObjects[ti].nickname.c_str(),
+                                     std::sqrt(
+                                         (g_flight.pos[0] - r.systemObjects[ti].pos[0]) *
+                                             (g_flight.pos[0] - r.systemObjects[ti].pos[0]) +
+                                         (g_flight.pos[1] - r.systemObjects[ti].pos[1]) *
+                                             (g_flight.pos[1] - r.systemObjects[ti].pos[1]) +
+                                         (g_flight.pos[2] - r.systemObjects[ti].pos[2]) *
+                                             (g_flight.pos[2] - r.systemObjects[ti].pos[2])));
+                            }
+                        } else {
+                            LOGI("Tradelane rejected: target is not a tradelane ring");
+                        }
+                    }
+                }
+                if (laneActive) {
+                    g_cmdJump.exchange(false);
+                    g_cmdDock.exchange(false);
+                    g_cmdLaunch.exchange(false);
                 }
                 if (g_cmdJump.exchange(false)) {
                     int ti = g_targetIndex;
@@ -2482,6 +2606,18 @@ void renderThread(ANativeWindow* window) {
                             ++steps;
                             break;
                         }
+                    } else if (g_tradelane.phase != fldata::tradelane::Phase::Idle) {
+                        bool done = fldata::tradelane::step(
+                            g_tradelane, g_ringGraph, fldata::flight::kFixedDt);
+                        for (int a = 0; a < 3; ++a) g_flight.pos[a] = g_tradelane.pos[a];
+                        g_flight.yaw = g_tradelane.yaw;
+                        g_flight.pitch = g_tradelane.pitch;
+                        g_flight.roll = 0.0f;
+                        if (done) {
+                            LOGI("Tradelane complete: lane=%d dest=%d at (%.0f, %.0f, %.0f)",
+                                 g_tradelane.laneId, g_tradelane.destinationTextId,
+                                 g_flight.pos[0], g_flight.pos[1], g_flight.pos[2]);
+                        }
                     } else if (g_dock.phase == fldata::docking::Phase::Free) {
                         fldata::flight::step(g_flight, in, fldata::flight::kFixedDt);
                     } else if (g_dock.phase == fldata::docking::Phase::Docking ||
@@ -2521,7 +2657,7 @@ void renderThread(ANativeWindow* window) {
                 bool ok = false;
                 if (sceneVfs && sceneAssets && !activeModelPath.empty()) {
                     ok = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath, activeMaterialPath,
-                                   dest, exitObj, true, false, spawnPos, spawnYaw);
+                                   dest, exitObj, true, false, false, spawnPos, spawnYaw);
                 }
                 if (ok) {
                     activeSystemNick = dest;
@@ -2547,7 +2683,7 @@ void renderThread(ANativeWindow* window) {
                     bool restored = false;
                     if (sceneVfs && sceneAssets && !activeModelPath.empty()) {
                         restored = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath,
-                                             activeMaterialPath, origin, "", false, false,
+                                             activeMaterialPath, origin, "", false, false, false,
                                              spawnPos, spawnYaw);
                     }
                     fldata::jump::reset(g_jump);
@@ -2771,8 +2907,18 @@ Java_com_freelancer_android_MainActivity_nativeRequestJump(JNIEnv*, jclass) {
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeRequestTradelane(JNIEnv*, jclass) {
+    g_cmdTradelane.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_freelancer_android_MainActivity_nativeSetDevNearGate(JNIEnv*, jclass) {
     g_devNearGate.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetDevNearLane(JNIEnv*, jclass) {
+    g_devNearLane.store(true);
 }
 
 extern "C" JNIEXPORT void JNICALL

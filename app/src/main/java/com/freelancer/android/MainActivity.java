@@ -71,6 +71,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private long lastFrames;
     private boolean renderActive;
     private boolean targetJumpable;
+    private boolean targetLaneTransit;
+    private boolean targetLaneEnter;
     private volatile boolean importing;
     private volatile boolean cancelRequested;
     private Uri treeUri;
@@ -117,10 +119,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             targetJumpable = jumpTarget;
             boolean jumpReady = jumpTarget && target.contains("inJumpRange=YES");
             boolean jumping = target != null && target.startsWith("Jumping ");
-            if (targetButton != null) targetButton.setEnabled(phase == 0 && !jumping);
+            boolean laneTransit = target != null && target.startsWith("Tradelane:");
+            boolean laneEnter = target != null && target.contains("EnterLane=YES");
+            targetLaneTransit = laneTransit;
+            targetLaneEnter = laneEnter;
+            if (targetButton != null) {
+                targetButton.setEnabled(phase == 0 && !jumping && !laneTransit);
+            }
             if (dockButton != null) {
-                dockButton.setText(jumpTarget ? "JUMP" : "DOCK");
-                dockButton.setEnabled(phase == 0 && !jumping && (!jumpTarget || jumpReady));
+                if (laneTransit) dockButton.setText("EXIT LANE");
+                else if (laneEnter) dockButton.setText("ENTER LANE");
+                else dockButton.setText(jumpTarget ? "JUMP" : "DOCK");
+                dockButton.setEnabled(phase == 0 && !jumping &&
+                        (laneTransit || laneEnter || !jumpTarget || jumpReady));
             }
             overlay.setText(info + "\n" + scene + "\n"
                     + (flight == null ? "" : flight + "\n")
@@ -183,6 +194,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         String extraModel = getIntent().getStringExtra("model");
         String extraMaterial = getIntent().getStringExtra("materials");
         if (getIntent().getBooleanExtra("devNearGate", false)) nativeSetDevNearGate();
+        if (getIntent().getBooleanExtra("devNearLane", false)) nativeSetDevNearLane();
         File importedDir = new File(getFilesDir(), "imported");
         boolean hasImport = new File(importedDir, "DATA/initialworld.ini").isFile();
         boolean devOverride = extraModel != null && extraMaterial != null;
@@ -249,7 +261,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             dockButton = new Button(this);
             dockButton.setText("DOCK");
             dockButton.setOnClickListener(v -> {
-                if (targetJumpable) nativeRequestJump();
+                if (targetLaneTransit || targetLaneEnter) nativeRequestTradelane();
+                else if (targetJumpable) nativeRequestJump();
                 else nativeRequestDock();
             });
             actionBar.addView(targetButton);
@@ -682,6 +695,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeRequestDock();
     private static native void nativeRequestJump();
     private static native void nativeSetDevNearGate();
+    private static native void nativeSetDevNearLane();
+    private static native void nativeRequestTradelane();
     private static native void nativeRequestLaunch();
     private static native String nativeGetTargetInfo();
     private static native String nativeGetBaseInfo();

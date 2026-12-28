@@ -53,3 +53,19 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
 - Sky remains procedural starfield; system starsphere deferred.
 - Spawn choice for Li01: near `Li01_08` Manhattan station, offset
   `(0, 300, 2400)` from its position, facing -Z.
+
+## TASK-0016 — Tradelanes (2026-12-29)
+- Ring links are data-driven from `Li01.ini` `prev_ring`/`next_ring` plus
+  `TRADELANE_RING` archetype type; graph builder rejects missing,
+  asymmetric, dangling and cyclic links into `unresolved` rather than
+  inventing routes.
+- Lane direction on entry picks the neighbour most aligned with ship
+  forward (both endpoints auto-take the only neighbour); transit passes ring
+  centres, ramps speed to 4500 m/s, exits 350 m past the final ring along
+  the lane direction.
+- `fldata/tradelane.h` pure state machine (`Idle/Align/Transit`, 0.35 s
+  align, mount range 900 m, 350 m exit offset) with `tradelane_test`
+  synthetic + optional retail Li01 graph check; `EXIT LANE` cancels at
+  current pose; surface loss safely resets lane state on scene reload.
+- Test-only launch extra `devNearLane=true` spawns 600 m before the first
+  Li01 lane start ring facing along the lane.
