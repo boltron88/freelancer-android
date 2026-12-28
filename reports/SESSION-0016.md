@@ -54,4 +54,4 @@ All screenshots in `reports/evidence/` from the final debug APK on SM-S908E.
 
 ## CI
 
-- **PENDING** — filled after push (GitHub Actions `host-tests` and `build` must be green).
+**VERIFIED** — GitHub Actions run `52381812601` on commit `8457e67` ("TASK-0016 tradelane travel"): `build=success`, `host-tests=success` (CTest 10/10). URL: https://github.com/boltron88/freelancer-android/actions/runs/52381812601
