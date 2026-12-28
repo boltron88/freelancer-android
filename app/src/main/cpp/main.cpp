@@ -551,7 +551,16 @@ bool createSwapchain(Renderer& r) {
     ci.imageArrayLayers = 1;
     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    ci.preTransform = caps.currentTransform;
+    // Render in the app's logical orientation; let the WSI rotate the
+    // swapchain image to the panel instead of pre-rotating content.
+    ci.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    if ((caps.supportedTransforms & ci.preTransform) == 0) {
+        ci.preTransform = caps.currentTransform;
+    }
+    LOGI("Surface transform: current=%d supported=0x%x preTransform=%d",
+         static_cast<int>(caps.currentTransform),
+         static_cast<unsigned>(caps.supportedTransforms),
+         static_cast<int>(ci.preTransform));
     ci.compositeAlpha = chooseCompositeAlpha(caps.supportedCompositeAlpha);
     ci.presentMode = presentMode;
     ci.clipped = VK_TRUE;
@@ -1403,11 +1412,13 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                                     r.imageAvailable, VK_NULL_HANDLE, &imageIndex);
     } while (res == VK_TIMEOUT && g_running.load());
     if (res == VK_TIMEOUT) return false;
-    if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR) {
+    // SUBOPTIMAL only means the WSI will rotate to the panel (preTransform is
+    // IDENTITY); the image is still presentable, so don't churn swapchains.
+    if (res == VK_ERROR_OUT_OF_DATE_KHR) {
         LOGI("vkAcquireNextImageKHR returned %s, recreating swapchain", vkResultName(res));
         return recreateSwapchain(r);
     }
-    if (!vkOk(res, "vkAcquireNextImageKHR")) return false;
+    if (res != VK_SUBOPTIMAL_KHR && !vkOk(res, "vkAcquireNextImageKHR")) return false;
 
     vkResetFences(r.device, 1, &r.inFlight);
     vkResetCommandBuffer(r.commandBuffer, 0);
@@ -1454,8 +1465,12 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         float tanHalfY = std::tan(0.45f);
         float halfMin = std::min(0.45f, std::atan(tanHalfY * aspect));
         float dist = r.radius / std::max(0.05f, std::sin(halfMin)) * 1.08f;
-        float eye[3] = {r.center[0], r.center[1] + r.radius * 0.18f,
-                        r.center[2] - dist};
+        // Freelancer CMP model space: +X right, +Y up, -Z forward (nose),
+        // +Z aft (engines). Engine/world axes match (+X right, +Y up, -Z
+        // forward), so the model-to-world basis change is identity. View
+        // from ship's right side (+X), level, so nose (-Z) is horizontal
+        // on screen and turntable yaw spins around world up (+Y).
+        float eye[3] = {r.center[0] + dist, r.center[1], r.center[2]};
         mat4Perspective(proj, 0.9f, aspect, std::max(0.01f, r.radius * 0.05f), r.radius * 20.0f);
         const float up[3] = {0.0f, 1.0f, 0.0f};
         mat4LookAt(view, eye, r.center, up);
@@ -1520,11 +1535,11 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
     present.pSwapchains = &r.swapchain;
     present.pImageIndices = &imageIndex;
     res = vkQueuePresentKHR(r.queue, &present);
-    if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR) {
+    if (res == VK_ERROR_OUT_OF_DATE_KHR) {
         LOGI("vkQueuePresentKHR returned %s, recreating swapchain", vkResultName(res));
         return recreateSwapchain(r);
     }
-    if (!vkOk(res, "vkQueuePresentKHR")) return false;
+    if (res != VK_SUBOPTIMAL_KHR && !vkOk(res, "vkQueuePresentKHR")) return false;
     // Keep semaphore reuse safe: present must finish waiting before next frame.
     vkQueueWaitIdle(r.queue);
 

@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0010 rendering fixes; lock/unlock resume BLOCKED by lockscreen PIN)
+Last updated: 2026-12-28 (TASK-0011 ship orientation, lock/unlock + shade verified)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
@@ -25,6 +25,10 @@ M0 — Environment, asset inventory, architecture decision.
 - **IMPLEMENTED-UNVERIFIED** — TASK-0010 lifecycle logs added; `vkAcquireNextImageKHR` uses bounded 100 ms timeout loop checking `g_running` (defensive; user-reported app-switch failure not reproduced on device).
 - **BLOCKED** — TASK-0010 lock/unlock resume and isolated notification-shade check: after screen off, SM-S908E is at secure `Bouncer`/`UnintentionalLcdOn` (`Enter PIN`), no PIN available. Exact steps in `reports/SESSION-0010.md`.
 - **VERIFIED** — GitHub Actions run `52223975668` on TASK-0010 commit `e30f53b`: `host-tests` passed (CTest 5/5) and `build` passed (debug APK + artifact upload).
+- **VERIFIED** — TASK-0011 ship orientation fixed on SM-S908E: Vulkan swapchain now uses identity pre-transform (device `currentTransform=2`/ROTATE_90 was rotating the landscape frame 90° into a portrait-looking ship), suboptimal presents no longer churn swapchains, showcase camera is a level +X side view with yaw around +Y; CMP axes (+X right, +Y up, -Z nose, +Z aft) documented from `bw_fighter.cmp`/`li_elite.cmp` geometry in `memory/DECISIONS.md`. Two landscape ship screenshots: `reports/evidence/session-0011-bw-fighter-landscape.png`, `reports/evidence/session-0011-li-elite-landscape.png` (both 2316x1080); li_elite log `tris=1307 draws=19 mats=10 tex=6`, ~60 fps.
+- **VERIFIED** — TASK-0011 lock/unlock resume and isolated notification-shade check: screen off logs `onPause`/`surfaceDestroyed`/`Render thread stopped after 1610 presented frames`; wake + PIN unlock (input not recorded) resumes same PID 19721 with `onResume renderActive=true`, `surfaceCreated`, `FIRST FRAME`, frames at ~60 fps; shade expand/collapse moves focus to `NotificationShade` and back with no lifecycle teardown and 120 frames/2.026 s. Details in `reports/SESSION-0011.md`.
+- **VERIFIED** — TASK-0011 regression: host CTest 5/5 passed; `./gradlew assembleDebug` succeeded with arm64-v8a-only `libfreelancervk.so`; Actions result below.
+- **IMPLEMENTED-UNVERIFIED** — TASK-0009 SAF picker/import/relaunch UI flow remains untested on device; earlier keyguard blocker is cleared by TASK-0011, not rerun here.
 - **NOT-STARTED** — Animated texture playback / Palette 8-bit textures, ship picker, VFS overlay precedence, version/patch/language/mod/FLHDE detection, stable importer error codes, touch controls, general ship animation.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
@@ -57,4 +61,4 @@ M0 — Environment, asset inventory, architecture decision.
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
-Await next brief from reviewer. Unlock the SM-S908E (enter PIN once) to finish pending device checks: isolated notification-shade and post-lock resume verification for TASK-0010, plus SAF picker/import/relaunch checks for TASK-0009 listed in `reports/SESSION-0009.md`. Architecture decision in `memory/DECISIONS.md` remains open.
+Await next brief from reviewer. Device keyguard is cleared; remaining pending checks are the SAF picker/import/relaunch checks for TASK-0009 listed in `reports/SESSION-0009.md`. Architecture decision in `memory/DECISIONS.md` remains open.

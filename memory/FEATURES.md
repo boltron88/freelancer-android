@@ -21,9 +21,10 @@ commodities, factions, missions) with verified/total per category.
       stable error codes, transactional import
       (TASK-0009: SAF folder picker, required-file validation, storage check,
        progress/cancel, staged copy + fldata spot-parse, atomic swap, persisted
-       URI permission IMPLEMENTED-UNVERIFIED; device UI test BLOCKED by secure
-       keyguard PIN; version/patch/language/mod/FLHDE detection and stable error
-       codes NOT-STARTED)
+       URI permission IMPLEMENTED-UNVERIFIED; device UI test
+       IMPLEMENTED-UNVERIFIED (keyguard PIN blocker cleared in TASK-0011, UI
+       flow not rerun); version/patch/language/mod/FLHDE detection and stable
+       error codes NOT-STARTED)
 - [ ] Case-insensitive VFS with overlay precedence
       (TASK-0009: base case-insensitive VFS over imported tree VERIFIED by host
        tests and on-device seeded-tree ship load; overlay precedence NOT-STARTED)
@@ -35,11 +36,14 @@ commodities, factions, missions) with verified/total per category.
        VERIFIED TASK-0008; default ship path over VFS VERIFIED TASK-0009;
        upright/exterior ship + landscape layout/overlay VERIFIED TASK-0010
        (`reports/evidence/session-0010-landscape.png`); Home/recents/screen-off
-       lifecycle transitions VERIFIED TASK-0010; lock/unlock resume and
-       isolated notification-shade check BLOCKED by lockscreen PIN; SAF
-       import UI device test BLOCKED by lockscreen PIN; animated/palette
-       textures, ship picker, touch controls and general ship animation
-       NOT-STARTED)
+       lifecycle transitions VERIFIED TASK-0010; side-view level ship
+       orientation, WSI pre-rotation fix and two-ship landscape screenshots
+       (`session-0011-bw-fighter-landscape.png`,
+       `session-0011-li-elite-landscape.png`) VERIFIED TASK-0011; lock/unlock
+       resume and isolated notification-shade check VERIFIED TASK-0011; SAF
+       import UI device test IMPLEMENTED-UNVERIFIED (keyguard blocker cleared,
+       not rerun); animated/palette textures, ship picker, touch controls and
+       general ship animation NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
 
 ## Front end
