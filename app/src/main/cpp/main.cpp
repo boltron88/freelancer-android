@@ -14,6 +14,7 @@
 #include "fldata/npc.h"
 #include "fldata/system.h"
 #include "fldata/tradelane.h"
+#include "fldata/trade.h"
 #include "fldata/vfs.h"
 #include "ship_shaders.h"
 
@@ -87,6 +88,14 @@ std::atomic<bool> g_devNearGate{false};
 std::atomic<bool> g_devNearLane{false};
 std::string g_targetInfo;
 std::string g_baseInfo;
+std::string g_savePath;
+std::mutex g_tradeMutex;
+fldata::trade::PlayerState g_playerState;
+std::vector<fldata::trade::Commodity> g_market;
+std::string g_marketBase;
+std::string g_tradeNotice;
+int g_marketVersion = 0;
+int g_cargoCapacity = 0;
 float g_targetScreen[5] = {0, 0, 0, 0, 0};
 int g_dockPhase = 0;
 constexpr float kDockSurfaceRange = 500.0f;
@@ -2377,8 +2386,7 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                     char bbuf[512];
                     std::snprintf(bbuf, sizeof(bbuf),
                                   "BASE: %s\nStation: %s\nArchetype: %s (%s)\nids_name: %d\n\n"
-                                  "Stub base screen - trading, NPCs, missions and rooms are out of scope.\n"
-                                  "Tap LAUNCH to return to space.",
+                                  "Commodity dealer below. Tap LAUNCH to return to space.",
                                   o.base.empty() ? o.nickname.c_str() : o.base.c_str(),
                                   o.nickname.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
                                   o.idsName);
@@ -2603,6 +2611,176 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
     return true;
 }
 
+static std::string saveFilePath() {
+    std::lock_guard<std::mutex> lock(g_pathMutex);
+    return g_savePath;
+}
+
+// Caller holds g_tradeMutex.
+static bool savePlayerStateLocked() {
+    std::string path = saveFilePath();
+    if (path.empty()) return false;
+    std::string data = fldata::trade::serializeSave(g_playerState);
+    std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out.write(data.data(), static_cast<std::streamsize>(data.size()));
+        out.flush();
+        if (!out) return false;
+    }
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+        std::remove(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+// Caller holds g_tradeMutex.
+static void resetNewGameLocked(fldata::Vfs& vfs, const std::string& notice) {
+    int credits = fldata::trade::loadStartingCredits(vfs);
+    // newcharacter.ini carries the new-game package money; fallback only if data is missing.
+    if (credits <= 0) credits = 2000;
+    g_playerState = fldata::trade::PlayerState{};
+    g_playerState.credits = credits;
+    g_playerState.system = "Li01";
+    g_tradeNotice = notice;
+}
+
+// Caller holds g_tradeMutex. Returns false for missing or corrupt saves.
+static bool loadTradeStateFromDiskLocked(fldata::Vfs& vfs) {
+    // shortcut: player hull is the bw_fighter used by this vertical slice, not ge_fighter from character creation.
+    g_cargoCapacity = fldata::trade::loadCargoCapacity(vfs, "bw_fighter");
+    std::string path = saveFilePath();
+    if (!path.empty()) {
+        std::ifstream in(path, std::ios::binary);
+        if (in) {
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            fldata::trade::PlayerState loaded;
+            if (fldata::trade::parseSave(ss.str(), loaded) &&
+                fldata::trade::cargoUsed(loaded) <= g_cargoCapacity) {
+                g_playerState = loaded;
+                g_tradeNotice.clear();
+                return true;
+            }
+            std::string backup = path + ".corrupt";
+            std::rename(path.c_str(), backup.c_str());
+            LOGI("save: corrupt save rejected (backup %s), starting new game", backup.c_str());
+            resetNewGameLocked(vfs, "Save corrupted - started new game");
+            return false;
+        }
+    }
+    resetNewGameLocked(vfs, "");
+    return false;
+}
+
+// Called once after the initial loadScene; restores station/space state.
+static void applySavedPlayerState(const Renderer& r) {
+    fldata::trade::PlayerState saved;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        saved = g_playerState;
+    }
+    int stationIdx = -1;
+    if (saved.docked) {
+        for (int i = 0; i < static_cast<int>(r.systemObjects.size()); ++i) {
+            if (r.systemObjects[i].base == saved.station) {
+                stationIdx = i;
+                break;
+            }
+        }
+    }
+    std::lock_guard<std::mutex> lock(g_flightMutex);
+    if (saved.docked && stationIdx >= 0) {
+        const auto& o = r.systemObjects[stationIdx];
+        g_dock = fldata::docking::State{};
+        g_dock.phase = fldata::docking::Phase::Docked;
+        g_dock.targetIndex = stationIdx;
+        g_dock.dockedIndex = stationIdx;
+        g_targetIndex = stationIdx;
+        for (int a = 0; a < 3; ++a) g_flight.pos[a] = o.pos[a];
+        g_flight.yaw = 0.0f;
+        g_flight.pitch = 0.0f;
+    } else {
+        for (int a = 0; a < 3; ++a) g_flight.pos[a] = saved.pos[a];
+        g_flight.yaw = saved.yaw;
+        g_flight.pitch = saved.pitch;
+    }
+    g_flight.roll = 0.0f;
+    g_flight.speed = 0.0f;
+    if (saved.hull > 0.0f) {
+        g_npcWorld.playerHull = std::min(saved.hull, g_npcWorld.playerMaxHull);
+    }
+    if (saved.shield >= 0.0f) {
+        g_npcWorld.playerShield = std::min(saved.shield, g_npcWorld.playerMaxShield);
+    }
+}
+
+// Runs on the render thread each frame: loads the docked base's market and
+// autosaves on dock/launch transitions and every ~5 s while flying.
+static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::Vfs* vfs,
+                           bool forceSave) {
+    fldata::docking::State dockSnap;
+    float pos[3], yaw, pitch, hull, shield;
+    {
+        std::lock_guard<std::mutex> lock(g_flightMutex);
+        dockSnap = g_dock;
+        for (int a = 0; a < 3; ++a) pos[a] = g_flight.pos[a];
+        yaw = g_flight.yaw;
+        pitch = g_flight.pitch;
+        hull = g_npcWorld.playerHull;
+        shield = g_npcWorld.playerShield;
+    }
+    static bool prevDocked = false;
+    static int prevStationIdx = -1;
+    bool docked = dockSnap.phase == fldata::docking::Phase::Docked && dockSnap.dockedIndex >= 0 &&
+                  dockSnap.dockedIndex < static_cast<int>(r.systemObjects.size());
+    std::string base;
+    if (docked) {
+        base = r.systemObjects[dockSnap.dockedIndex].base;
+        if (base.empty()) base = r.systemObjects[dockSnap.dockedIndex].nickname;
+    }
+    bool changed = docked != prevDocked || (docked && dockSnap.dockedIndex != prevStationIdx);
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    g_playerState.system = systemNick;
+    for (int a = 0; a < 3; ++a) g_playerState.pos[a] = pos[a];
+    g_playerState.yaw = yaw;
+    g_playerState.pitch = pitch;
+    g_playerState.hull = hull;
+    g_playerState.shield = shield;
+    if (docked) {
+        g_playerState.docked = true;
+        g_playerState.station = base;
+        if (changed) {
+            std::vector<fldata::trade::Commodity> market;
+            std::string err;
+            if (vfs && !base.empty() &&
+                fldata::trade::loadMarket(*vfs, base, market, &err) && !market.empty()) {
+                g_market = std::move(market);
+                g_marketBase = base;
+                g_tradeNotice.clear();
+            } else {
+                g_market.clear();
+                g_marketBase = base;
+                g_tradeNotice = "No commodity market data for " + base;
+            }
+            ++g_marketVersion;
+        }
+    } else {
+        g_playerState.docked = false;
+        g_playerState.station.clear();
+        if (!g_market.empty() || prevDocked) {
+            g_market.clear();
+            g_marketBase.clear();
+            ++g_marketVersion;
+        }
+    }
+    if (changed || forceSave) savePlayerStateLocked();
+    prevDocked = docked;
+    prevStationIdx = docked ? dockSnap.dockedIndex : -1;
+}
+
 void renderThread(ANativeWindow* window) {
     Renderer r;
     std::string activeModelPath, activeMaterialPath;
@@ -2699,22 +2877,45 @@ void renderThread(ANativeWindow* window) {
                 float spawnPos[3] = {0, 300, 2400};
                 float spawnYaw = 0.0f;
                 bool nearGate = g_devNearGate.load();
-                if (loadScene(r, *sceneVfs, *sceneAssets, activeModelPath, activeMaterialPath,
-                              "Li01", "Li01_08", nearGate, nearGate, g_devNearLane.load(),
-                              spawnPos, spawnYaw)) {
-                    activeSystemNick = "Li01";
-                    std::lock_guard<std::mutex> lock(g_flightMutex);
-                    for (int a = 0; a < 3; ++a) {
-                        g_flight.pos[a] = spawnPos[a];
-                        g_homeSpawnPos[a] = spawnPos[a];
+                bool savedState = false;
+                std::string startSystem = "Li01";
+                {
+                    std::lock_guard<std::mutex> lock(g_tradeMutex);
+                    savedState = loadTradeStateFromDiskLocked(*sceneVfs);
+                    if (savedState && !g_playerState.system.empty()) {
+                        startSystem = g_playerState.system;
                     }
-                    g_flight.yaw = spawnYaw;
-                    g_homeSpawnYaw = spawnYaw;
-                    g_flight.pitch = 0.0f;
-                    g_flight.roll = 0.0f;
-                    g_flight.speed = 0.0f;
-                    g_dock = fldata::docking::State{};
-                    g_targetIndex = -1;
+                }
+                bool loaded = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath,
+                                        activeMaterialPath, startSystem,
+                                        startSystem == "Li01" ? "Li01_08" : "", nearGate,
+                                        nearGate, g_devNearLane.load(), spawnPos, spawnYaw);
+                if (!loaded && startSystem != "Li01") {
+                    std::lock_guard<std::mutex> lock(g_tradeMutex);
+                    resetNewGameLocked(*sceneVfs, "Save system failed to load - started new game");
+                    savedState = false;
+                    startSystem = "Li01";
+                    loaded = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath,
+                                       activeMaterialPath, "Li01", "Li01_08", nearGate, nearGate,
+                                       g_devNearLane.load(), spawnPos, spawnYaw);
+                }
+                if (loaded) {
+                    activeSystemNick = startSystem;
+                    {
+                        std::lock_guard<std::mutex> lock(g_flightMutex);
+                        for (int a = 0; a < 3; ++a) {
+                            g_flight.pos[a] = spawnPos[a];
+                            g_homeSpawnPos[a] = spawnPos[a];
+                        }
+                        g_flight.yaw = spawnYaw;
+                        g_homeSpawnYaw = spawnYaw;
+                        g_flight.pitch = 0.0f;
+                        g_flight.roll = 0.0f;
+                        g_flight.speed = 0.0f;
+                        g_dock = fldata::docking::State{};
+                        g_targetIndex = -1;
+                    }
+                    if (savedState) applySavedPlayerState(r);
                 }
             }
         }
@@ -2723,6 +2924,7 @@ void renderThread(ANativeWindow* window) {
     {
         uint64_t frame = 0;
         auto lastStep = std::chrono::steady_clock::now();
+        auto lastAutoSave = std::chrono::steady_clock::now();
         float accumulator = 0.0f;
         while (g_running.load()) {
             auto now = std::chrono::steady_clock::now();
@@ -3013,6 +3215,15 @@ void renderThread(ANativeWindow* window) {
             } else if (!jumpActive()) {
                 g_jumpFade = 0.0f;
             }
+            bool periodicSave = false;
+            {
+                auto saveNow = std::chrono::steady_clock::now();
+                if (std::chrono::duration<float>(saveNow - lastAutoSave).count() >= 5.0f) {
+                    lastAutoSave = saveNow;
+                    periodicSave = true;
+                }
+            }
+            syncTradeState(r, activeSystemNick, sceneVfs.get(), periodicSave);
             if (g_resizeRequested.exchange(false)) {
                 LOGI("Surface resized to %ux%u, recreating swapchain",
                      g_windowWidth.load(), g_windowHeight.load());
@@ -3259,6 +3470,92 @@ Java_com_freelancer_android_MainActivity_nativeGetBaseInfo(JNIEnv* env, jclass) 
         info = g_baseInfo;
     }
     return env->NewStringUTF(info.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetSavePath(JNIEnv* env, jclass,
+                                                            jstring path) {
+    const char* chars = path ? env->GetStringUTFChars(path, nullptr) : nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_pathMutex);
+        g_savePath = chars ? chars : "";
+    }
+    if (chars) env->ReleaseStringUTFChars(path, chars);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetTradeSummary(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::ostringstream ss;
+        ss << "Credits: $" << g_playerState.credits << "   Cargo: "
+           << fldata::trade::cargoUsed(g_playerState) << "/" << g_cargoCapacity;
+        if (!g_tradeNotice.empty()) ss << "\n" << g_tradeNotice;
+        text = ss.str();
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetMarketVersion(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    return g_marketVersion;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetMarketData(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::ostringstream ss;
+        if (g_market.empty()) {
+            ss << "No market data";
+        } else {
+            for (size_t i = 0; i < g_market.size(); ++i) {
+                const auto& c = g_market[i];
+                if (i) ss << "\n";
+                ss << i << "|" << c.nickname << "|" << c.nameId << "|" << c.price << "|"
+                   << (c.baseSells ? 1 : 0) << "|" << (c.baseBuys ? 1 : 0) << "|"
+                   << fldata::trade::cargoQty(g_playerState, c.nickname);
+            }
+        }
+        text = ss.str();
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeTrade(JNIEnv* env, jclass, jint index,
+                                                     jint qty, jboolean buyGoods) {
+    std::string message;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        if (index < 0 || index >= static_cast<int>(g_market.size())) {
+            message = "No commodity market data.";
+        } else {
+            const auto& c = g_market[index];
+            fldata::trade::TradeResult r =
+                buyGoods ? fldata::trade::buy(g_playerState, g_market, g_cargoCapacity, index, qty)
+                         : fldata::trade::sell(g_playerState, g_market, index, qty);
+            if (r.error == fldata::trade::TradeError::None) {
+                bool saved = savePlayerStateLocked();
+                std::ostringstream ss;
+                if (buyGoods) {
+                    ss << "Bought " << r.qty << " " << c.nickname << " for $" << (-r.delta);
+                } else {
+                    ss << "Sold " << r.qty << " " << c.nickname << " for $" << r.delta;
+                }
+                if (!saved) ss << " (save failed)";
+                message = ss.str();
+            } else {
+                message = fldata::trade::tradeErrorText(r.error);
+            }
+            g_tradeNotice = message;
+            ++g_marketVersion;
+        }
+    }
+    return env->NewStringUTF(message.c_str());
 }
 
 extern "C" JNIEXPORT jint JNICALL

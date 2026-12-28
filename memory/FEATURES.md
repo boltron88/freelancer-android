@@ -116,6 +116,10 @@ commodities, factions, missions) with verified/total per category.
 - [ ] Bar/ship/equipment/commodity rooms, NPC dialogue, job board,
       repair/rearm, ship purchase/trade-in, mount rules, trading,
       random missions (all types), post-campaign free play
+      (TASK-0018 commodity trading VERIFIED for Li01 Manhattan + Li01_06
+      data-driven prices, BUY/SELL and credits/cargo save persistence;
+      ship/equipment dealers, other bases/systems, missions and rooms
+      NOT-STARTED; see `reports/SESSION-0018.md`)
 
 ## Campaign (T3)
 - [ ] Intro + M01A/M01B, M02–M13: objectives, triggers, THN/RTC
@@ -143,3 +147,6 @@ commodities, factions, missions) with verified/total per category.
       crash diagnostics, storage management, safe graphics defaults
       + config reset preserving saves, ASTC texture cache/streaming,
       soak + performance budgets per scene type
+      (TASK-0018 app-private save `save.txt`: atomic tmp+rename, FNV-1a
+      checksum, corrupt backup/restart unit-tested and device-verified;
+      export/import/backup UI and multiple save slots NOT-STARTED)

@@ -25,6 +25,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -68,6 +69,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private LinearLayout actionBar;
     private LinearLayout basePanel;
     private TextView baseInfoView;
+    private TextView tradeSummary;
+    private LinearLayout marketRows;
+    private int marketVersion = -1;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long lastPollMs;
     private long lastFrames;
@@ -123,6 +127,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     if (base != null && !base.equals(baseInfoView.getText().toString())) {
                         baseInfoView.setText(base);
                     }
+                    refreshTradeUi();
                 }
             }
             boolean jumpTarget = target != null && target.contains("Jumpable: YES");
@@ -252,6 +257,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             String modelPath = extraModel != null ? extraModel : MODEL_VIRTUAL;
             String materialPath = extraMaterial != null ? extraMaterial : MATERIAL_VIRTUAL;
             nativeSetAssetPaths(modelPath, materialPath);
+            nativeSetSavePath(new File(getFilesDir(), "save.txt").getAbsolutePath());
 
             surfaceView = new SurfaceView(this);
             root.addView(surfaceView, 0,
@@ -322,14 +328,26 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
             basePanel = new LinearLayout(this);
             basePanel.setOrientation(LinearLayout.VERTICAL);
-            basePanel.setGravity(Gravity.CENTER);
+            basePanel.setGravity(Gravity.TOP);
             basePanel.setBackgroundColor(0xFF0B1622);
-            basePanel.setPadding(80, 80, 80, 80);
+            basePanel.setPadding(40, 40, 40, 40);
             baseInfoView = new TextView(this);
             baseInfoView.setTextColor(Color.WHITE);
             baseInfoView.setTypeface(Typeface.MONOSPACE);
-            baseInfoView.setTextSize(24f);
+            baseInfoView.setTextSize(18f);
             basePanel.addView(baseInfoView);
+            tradeSummary = new TextView(this);
+            tradeSummary.setTextColor(Color.WHITE);
+            tradeSummary.setTypeface(Typeface.MONOSPACE);
+            tradeSummary.setTextSize(20f);
+            tradeSummary.setPadding(0, 16, 0, 16);
+            basePanel.addView(tradeSummary);
+            ScrollView marketScroll = new ScrollView(this);
+            marketRows = new LinearLayout(this);
+            marketRows.setOrientation(LinearLayout.VERTICAL);
+            marketScroll.addView(marketRows);
+            basePanel.addView(marketScroll, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             Button launchButton = new Button(this);
             launchButton.setText("LAUNCH");
             launchButton.setOnClickListener(v -> nativeRequestLaunch());
@@ -729,6 +747,84 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private void refreshTradeUi() {
+        if (tradeSummary != null) {
+            String summary = nativeGetTradeSummary();
+            if (summary != null && !summary.equals(tradeSummary.getText().toString())) {
+                tradeSummary.setText(summary);
+            }
+        }
+        if (marketRows == null) return;
+        int version = nativeGetMarketVersion();
+        if (version == marketVersion) return;
+        marketVersion = version;
+        marketRows.removeAllViews();
+        String data = nativeGetMarketData();
+        if (data == null || data.isEmpty() || data.startsWith("No market")) {
+            TextView empty = new TextView(this);
+            empty.setText(data == null || data.isEmpty() ? "No market data" : data);
+            empty.setTextColor(Color.WHITE);
+            empty.setTextSize(16f);
+            marketRows.addView(empty);
+            return;
+        }
+        for (String line : data.split("\n")) {
+            String[] f = line.split("\\|", -1);
+            if (f.length < 7) continue;
+            int index;
+            int price;
+            boolean canBuy;
+            boolean canSell;
+            int owned;
+            try {
+                index = Integer.parseInt(f[0]);
+                price = Integer.parseInt(f[3]);
+                canBuy = Integer.parseInt(f[4]) != 0;
+                canSell = Integer.parseInt(f[5]) != 0;
+                owned = Integer.parseInt(f[6]);
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = new TextView(this);
+            label.setText(f[1] + " [" + f[2] + "]\n$" + price + "  owned " + owned);
+            label.setTextColor(Color.WHITE);
+            label.setTypeface(Typeface.MONOSPACE);
+            label.setTextSize(14f);
+            label.setPadding(0, 8, 8, 8);
+            row.addView(label, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button buyButton = new Button(this);
+            buyButton.setText("BUY");
+            buyButton.setTextSize(13f);
+            buyButton.setTextColor(Color.WHITE);
+            buyButton.setBackgroundColor(0xFF37474F);
+            buyButton.setAlpha(canBuy ? 1f : 0.4f);
+            buyButton.setEnabled(canBuy);
+            final int rowIndex = index;
+            buyButton.setOnClickListener(v -> {
+                nativeTrade(rowIndex, 1, true);
+                refreshTradeUi();
+            });
+            row.addView(buyButton);
+            Button sellButton = new Button(this);
+            sellButton.setText("SELL");
+            sellButton.setTextSize(13f);
+            sellButton.setTextColor(Color.WHITE);
+            sellButton.setBackgroundColor(0xFF37474F);
+            sellButton.setAlpha(canSell && owned > 0 ? 1f : 0.4f);
+            sellButton.setEnabled(canSell && owned > 0);
+            sellButton.setOnClickListener(v -> {
+                nativeTrade(rowIndex, 1, false);
+                refreshTradeUi();
+            });
+            row.addView(sellButton);
+            marketRows.addView(row);
+        }
+    }
+
     private static native void nativeSurfaceCreated(Surface surface, int width, int height);
     private static native void nativeSurfaceChanged(int width, int height);
     private static native void nativeSurfaceDestroyed();
@@ -752,5 +848,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native int nativeGetDockPhase();
     private static native float[] nativeGetTargetScreen();
     private static native void nativeSetImportRoot(String importRoot);
+    private static native void nativeSetSavePath(String savePath);
+    private static native String nativeGetTradeSummary();
+    private static native int nativeGetMarketVersion();
+    private static native String nativeGetMarketData();
+    private static native String nativeTrade(int index, int qty, boolean buy);
     private static native String nativeValidateImport(String rootPath);
 }
