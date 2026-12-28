@@ -87,5 +87,6 @@ Device: Samsung SM-S908E (aarch64, Adreno 730), Android 16 / SDK 36
   5/5 passed (`ini_test`, `utf_test`, `geometry_test`, `material_test`, `vfs_test`).
 - **VERIFIED** — `./gradlew assembleDebug`: `BUILD SUCCESSFUL`; APK arm64-v8a
   only.
-- **VERIFIED** — GitHub Actions result recorded in `memory/STATUS.md` (green
-  `host-tests` + `build` on the pushed TASK-0011 commit).
+- **VERIFIED** — GitHub Actions run `52227894146` on TASK-0011 commit `b5923c4`:
+  `build` passed in 1m8s (debug APK + artifact upload) and `host-tests` passed
+  in 7s (CMake configure/build/CTest).
