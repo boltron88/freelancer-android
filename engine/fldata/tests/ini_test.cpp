@@ -1,5 +1,6 @@
 #include "fldata/ini.h"
 
+#include <cstdint>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -292,6 +293,282 @@ void testEmptyAndBinaryInput() {
     CHECK(nulDoc.getString("Sec", "other") == std::optional<std::string_view>("ok"));
 }
 
+void appendU16(std::string& out, std::uint16_t value) {
+    out.push_back(static_cast<char>(value & 0xFF));
+    out.push_back(static_cast<char>((value >> 8) & 0xFF));
+}
+
+void appendU32(std::string& out, std::uint32_t value) {
+    out.push_back(static_cast<char>(value & 0xFF));
+    out.push_back(static_cast<char>((value >> 8) & 0xFF));
+    out.push_back(static_cast<char>((value >> 16) & 0xFF));
+    out.push_back(static_cast<char>((value >> 24) & 0xFF));
+}
+
+std::string makeBini(std::uint32_t version, const std::string& body,
+                     const std::string& dict) {
+    std::string out = "BINI";
+    appendU32(out, version);
+    appendU32(out, static_cast<std::uint32_t>(12 + body.size()));
+    out += body;
+    out += dict;
+    return out;
+}
+
+void appendBoolValue(std::string& out, std::uint32_t payload) {
+    out.push_back(static_cast<char>(0));
+    appendU32(out, payload);
+}
+
+void appendIntValue(std::string& out, std::int32_t value) {
+    out.push_back(static_cast<char>(1));
+    appendU32(out, static_cast<std::uint32_t>(value));
+}
+
+void appendFloatValue(std::string& out, std::uint32_t bits) {
+    out.push_back(static_cast<char>(2));
+    appendU32(out, bits);
+}
+
+void appendStringValue(std::string& out, std::uint32_t offset) {
+    out.push_back(static_cast<char>(3));
+    appendU32(out, offset);
+}
+
+void testBiniDecoding() {
+    std::string dict;
+    const auto addStr = [&dict](const std::string& s) -> std::uint32_t {
+        const std::uint32_t offset = static_cast<std::uint32_t>(dict.size());
+        dict += s;
+        dict.push_back('\0');
+        return offset;
+    };
+
+    const std::uint32_t first = addStr("First");
+    const std::uint32_t second = addStr("Second");
+    const std::uint32_t intVal = addStr("int_val");
+    const std::uint32_t floatVal = addStr("float_val");
+    const std::uint32_t strVal = addStr("str_val");
+    const std::uint32_t boolVal = addStr("bool_val");
+    const std::uint32_t dup = addStr("dup");
+    const std::uint32_t emptyName = addStr("empty");
+    const std::uint32_t multi = addStr("multi");
+    const std::uint32_t other = addStr("other");
+    const std::uint32_t flag = addStr("flag");
+    const std::uint32_t hello = addStr("hello, world");
+    const std::uint32_t secondValue = addStr("second");
+    const std::uint32_t xValue = addStr("x");
+
+    std::string body;
+    appendU16(body, static_cast<std::uint16_t>(first));
+    appendU16(body, 8);
+    appendU16(body, static_cast<std::uint16_t>(intVal));
+    body.push_back(1);
+    appendIntValue(body, -42);
+    appendU16(body, static_cast<std::uint16_t>(floatVal));
+    body.push_back(1);
+    appendFloatValue(body, 0x3fc00000u);  // 1.5f
+    appendU16(body, static_cast<std::uint16_t>(strVal));
+    body.push_back(1);
+    appendStringValue(body, hello);
+    appendU16(body, static_cast<std::uint16_t>(boolVal));
+    body.push_back(2);
+    appendBoolValue(body, 1);      // byte 0 nonzero -> true
+    appendBoolValue(body, 0x100);  // byte 0 zero -> false despite byte 1
+    appendU16(body, static_cast<std::uint16_t>(dup));
+    body.push_back(1);
+    appendIntValue(body, 1);
+    appendU16(body, static_cast<std::uint16_t>(dup));
+    body.push_back(1);
+    appendStringValue(body, secondValue);
+    appendU16(body, static_cast<std::uint16_t>(emptyName));
+    body.push_back(0);
+    appendU16(body, static_cast<std::uint16_t>(multi));
+    body.push_back(3);
+    appendIntValue(body, 7);
+    appendFloatValue(body, 0x40200000u);  // 2.5f
+    appendStringValue(body, xValue);
+
+    // Duplicate section name, preserved in order after the first section.
+    appendU16(body, static_cast<std::uint16_t>(first));
+    appendU16(body, 1);
+    appendU16(body, static_cast<std::uint16_t>(other));
+    body.push_back(1);
+    appendIntValue(body, 7);
+
+    appendU16(body, static_cast<std::uint16_t>(second));
+    appendU16(body, 1);
+    appendU16(body, static_cast<std::uint16_t>(flag));
+    body.push_back(1);
+    appendBoolValue(body, 1);
+
+    const auto doc = fldata::IniDocument::parse(makeBini(1, body, dict));
+    CHECK(!doc.hasDiagnostics());
+    CHECK(doc.sections().size() == 3);
+    CHECK(doc.sections()[0].name == "First");
+    CHECK(doc.sections()[1].name == "First");
+    CHECK(doc.sections()[2].name == "Second");
+    CHECK(doc.findSection("first") == &doc.sections()[0]);
+    CHECK(doc.getString("First", "str_val") ==
+          std::optional<std::string_view>("hello, world"));
+    CHECK(doc.getInt("First", "int_val") == std::optional<int>(-42));
+    CHECK(doc.getFloat("First", "float_val") == std::optional<float>(1.5f));
+    const auto bools = doc.getBoolList("First", "bool_val");
+    CHECK(bools.has_value());
+    CHECK(bools && *bools == std::vector<bool>({true, false}));
+    CHECK(doc.has("First", "empty"));
+    CHECK(doc.getString("First", "empty") == std::optional<std::string_view>(""));
+    CHECK(doc.getString("First", "multi") == std::optional<std::string_view>("7, 2.5, x"));
+    CHECK(doc.getString("Second", "flag") == std::optional<std::string_view>("true"));
+    CHECK(doc.getBool("Second", "flag") == std::optional<bool>(true));
+
+    const auto& firstSection = doc.sections()[0];
+    CHECK(firstSection.entries.size() == 8);
+    CHECK(firstSection.entries[0].key == "int_val");
+    CHECK(firstSection.entries[0].value == "-42");
+    CHECK(firstSection.entries[0].values.size() == 1);
+    CHECK(firstSection.entries[0].values[0].type == fldata::IniValueType::Integer);
+    CHECK(firstSection.entries[0].values[0].integer == -42);
+    CHECK(firstSection.entries[1].value == "1.5");
+    CHECK(firstSection.entries[1].values[0].type == fldata::IniValueType::Float);
+    CHECK(firstSection.entries[1].values[0].number == 1.5f);
+    CHECK(firstSection.entries[2].values[0].type == fldata::IniValueType::String);
+    CHECK(firstSection.entries[2].values[0].text == "hello, world");
+    CHECK(firstSection.entries[3].value == "true, false");
+    CHECK(firstSection.entries[3].values.size() == 2);
+    CHECK(firstSection.entries[3].values[0].type == fldata::IniValueType::Boolean);
+    CHECK(firstSection.entries[3].values[0].boolean);
+    CHECK(firstSection.entries[3].values[1].type == fldata::IniValueType::Boolean);
+    CHECK(!firstSection.entries[3].values[1].boolean);
+    CHECK(firstSection.entries[4].key == "dup");
+    CHECK(firstSection.entries[4].values[0].type == fldata::IniValueType::Integer);
+    CHECK(firstSection.entries[5].key == "dup");
+    CHECK(firstSection.entries[5].values[0].type == fldata::IniValueType::String);
+    CHECK(firstSection.entries[5].values[0].text == "second");
+    const auto dupValues = doc.getAll("First", "dup");
+    CHECK(dupValues.size() == 2);
+    CHECK(dupValues[0] == "1");
+    CHECK(dupValues[1] == "second");
+    CHECK(firstSection.entries[6].key == "empty");
+    CHECK(firstSection.entries[6].value.empty());
+    CHECK(firstSection.entries[6].values.empty());
+    CHECK(firstSection.entries[7].key == "multi");
+    CHECK(firstSection.entries[7].values.size() == 3);
+    CHECK(firstSection.entries[7].values[0].type == fldata::IniValueType::Integer);
+    CHECK(firstSection.entries[7].values[1].type == fldata::IniValueType::Float);
+    CHECK(firstSection.entries[7].values[2].type == fldata::IniValueType::String);
+    CHECK(firstSection.entries[7].values[2].text == "x");
+
+    CHECK(doc.sections()[1].entries.size() == 1);
+    CHECK(doc.sections()[1].entries[0].key == "other");
+    CHECK(doc.sections()[1].entries[0].value == "7");
+    // Lookups hit the first section only.
+    CHECK(!doc.has("First", "other"));
+    CHECK(doc.getString("Second", "flag") == std::optional<std::string_view>("true"));
+}
+
+void testBiniMalformed() {
+    const auto checkBad = [](const std::string& data) {
+        const auto doc = fldata::IniDocument::parse(data);
+        CHECK(doc.hasDiagnostics());
+        for (const auto& diag : doc.diagnostics()) {
+            CHECK(!diag.message.empty());
+            CHECK(diag.line >= 1);
+        }
+    };
+
+    checkBad("BINI");
+    std::string shortHeader = "BINI";
+    appendU32(shortHeader, 1);
+    checkBad(shortHeader);
+    checkBad(makeBini(2, "", ""));
+    std::string badNames = "BINI";
+    appendU32(badNames, 1);
+    appendU32(badNames, 11);
+    checkBad(badNames);
+    std::string badNamesHigh = "BINI";
+    appendU32(badNamesHigh, 1);
+    appendU32(badNamesHigh, 0xFFFF);
+    checkBad(badNamesHigh);
+
+    const std::string dict = std::string("First") + '\0';
+    std::string body;
+
+    // Truncated section header (2 of 4 bytes).
+    body.clear();
+    appendU16(body, 0);
+    checkBad(makeBini(1, body, dict));
+
+    // Section name offset outside dictionary.
+    body.clear();
+    appendU16(body, 99);
+    appendU16(body, 0);
+    checkBad(makeBini(1, body, dict));
+
+    // Property header declared but truncated.
+    body.clear();
+    appendU16(body, 0);
+    appendU16(body, 1);
+    checkBad(makeBini(1, body, dict));
+
+    // Huge section property count with no property bytes.
+    body.clear();
+    appendU16(body, 0);
+    appendU16(body, 0xFFFF);
+    checkBad(makeBini(1, body, dict));
+
+    // Huge property value count with too few value bytes.
+    body.clear();
+    appendU16(body, 0);
+    appendU16(body, 1);
+    appendU16(body, 0);
+    body.push_back(static_cast<char>(255));
+    body.append(3, '\0');
+    checkBad(makeBini(1, body, dict));
+
+    // Property name offset outside dictionary.
+    body.clear();
+    appendU16(body, 0);
+    appendU16(body, 1);
+    appendU16(body, 99);
+    body.push_back(0);
+    checkBad(makeBini(1, body, dict));
+
+    // Property values truncated.
+    body.clear();
+    appendU16(body, 0);
+    appendU16(body, 1);
+    appendU16(body, 0);
+    body.push_back(1);
+    body.append(3, '\0');
+    checkBad(makeBini(1, body, dict));
+
+    // String value offset outside dictionary.
+    body.clear();
+    appendU16(body, 0);
+    appendU16(body, 1);
+    appendU16(body, 0);
+    body.push_back(1);
+    appendStringValue(body, 99);
+    checkBad(makeBini(1, body, dict));
+
+    // Unknown value type tag.
+    body.clear();
+    appendU16(body, 0);
+    appendU16(body, 1);
+    appendU16(body, 0);
+    body.push_back(1);
+    body.push_back(4);
+    appendU32(body, 0);
+    checkBad(makeBini(1, body, dict));
+
+    // Dictionary string without a terminating NUL.
+    body.clear();
+    appendU16(body, 0);
+    appendU16(body, 0);
+    checkBad(makeBini(1, body, "First"));
+}
+
 }  // namespace
 
 int main() {
@@ -305,6 +582,8 @@ int main() {
     testTypedLists();
     testMalformedInput();
     testEmptyAndBinaryInput();
+    testBiniDecoding();
+    testBiniMalformed();
 
     if (failures != 0) {
         std::cerr << failures << " check(s) failed\n";

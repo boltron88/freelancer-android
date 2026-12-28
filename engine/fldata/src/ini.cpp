@@ -3,10 +3,31 @@
 #include <cerrno>
 #include <climits>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace fldata {
 namespace {
+
+std::uint16_t readU16(std::string_view data, std::size_t offset) {
+    const auto* p = reinterpret_cast<const unsigned char*>(data.data() + offset);
+    return static_cast<std::uint16_t>(p[0] | (p[1] << 8));
+}
+
+std::uint32_t readU32(std::string_view data, std::size_t offset) {
+    const auto* p = reinterpret_cast<const unsigned char*>(data.data() + offset);
+    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
+           (static_cast<std::uint32_t>(p[2]) << 16) |
+           (static_cast<std::uint32_t>(p[3]) << 24);
+}
+
+std::string formatFloat(float value) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%.9g", static_cast<double>(value));
+    return buffer;
+}
 
 bool isSpace(char c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v';
@@ -97,8 +118,7 @@ IniDocument IniDocument::parse(std::string_view text) {
     };
 
     if (text.size() >= 4 && text.substr(0, 4) == "BINI") {
-        addDiag(1, "binary BINI file; only text INI is supported");
-        return doc;
+        return parseBini(text);
     }
 
     IniSection* current = nullptr;
@@ -143,7 +163,7 @@ IniDocument IniDocument::parse(std::string_view text) {
                         addDiag(lineNumber, "key outside any section");
                     } else {
                         current->entries.push_back(
-                            IniEntry{std::string(key), std::string(value), lineNumber});
+                            IniEntry{std::string(key), std::string(value), lineNumber, {}});
                     }
                 }
             }
@@ -152,6 +172,138 @@ IniDocument IniDocument::parse(std::string_view text) {
         if (lastLine) break;
         start = end + 1;
         ++lineNumber;
+    }
+    return doc;
+}
+
+IniDocument IniDocument::parseBini(std::string_view data) {
+    IniDocument doc;
+    const auto addDiag = [&doc](std::size_t offset, const char* message) {
+        doc.diagnostics_.push_back(IniDiagnostic{offset + 1, message});
+    };
+
+    if (data.size() < 12) {
+        addDiag(0, "BINI: truncated header");
+        return doc;
+    }
+    if (readU32(data, 4) != 1) {
+        addDiag(4, "BINI: unsupported version (expected 1)");
+        return doc;
+    }
+    const std::uint32_t namesOffset32 = readU32(data, 8);
+    if (namesOffset32 < 12 || namesOffset32 > data.size()) {
+        addDiag(8, "BINI: dictionary offset out of range");
+        return doc;
+    }
+    const std::size_t namesOffset = namesOffset32;
+    const std::size_t dictSize = data.size() - namesOffset;
+
+    const auto readString = [&](std::uint32_t offset, std::string& out) -> bool {
+        if (offset >= dictSize) return false;
+        const std::size_t start = namesOffset + offset;
+        std::size_t end = start;
+        while (end < data.size() && data[end] != '\0') ++end;
+        if (end == data.size()) return false;
+        out.assign(data.substr(start, end - start));
+        return true;
+    };
+
+    std::size_t cursor = 12;
+    while (cursor < namesOffset) {
+        if (namesOffset - cursor < 4) {
+            addDiag(cursor, "BINI: truncated section header");
+            return doc;
+        }
+        const std::size_t sectionOffset = cursor;
+        const std::uint16_t sectionNameOffset = readU16(data, cursor);
+        const std::uint16_t propertyCount = readU16(data, cursor + 2);
+        cursor += 4;
+
+        IniSection section;
+        section.line = sectionOffset + 1;
+        if (!readString(sectionNameOffset, section.name)) {
+            addDiag(sectionOffset, "BINI: section name offset out of range");
+            return doc;
+        }
+
+        for (std::uint16_t p = 0; p < propertyCount; ++p) {
+            if (namesOffset - cursor < 3) {
+                addDiag(cursor, "BINI: truncated property header");
+                return doc;
+            }
+            const std::size_t propertyOffset = cursor;
+            const std::uint16_t propertyNameOffset = readU16(data, cursor);
+            const std::uint8_t valueCount = static_cast<std::uint8_t>(data[cursor + 2]);
+            cursor += 3;
+            const std::size_t valueBytes = static_cast<std::size_t>(valueCount) * 5;
+            if (namesOffset - cursor < valueBytes) {
+                addDiag(propertyOffset, "BINI: truncated property values");
+                return doc;
+            }
+
+            IniEntry entry;
+            entry.line = propertyOffset + 1;
+            if (!readString(propertyNameOffset, entry.key)) {
+                addDiag(propertyOffset, "BINI: property name offset out of range");
+                return doc;
+            }
+
+            for (std::uint8_t v = 0; v < valueCount; ++v) {
+                const std::size_t valueOffset = cursor;
+                const std::uint8_t type = static_cast<std::uint8_t>(data[cursor]);
+                const std::uint32_t payload = readU32(data, cursor + 1);
+                cursor += 5;
+
+                IniValue value;
+                switch (type) {
+                    case 0:
+                        value.type = IniValueType::Boolean;
+                        value.boolean = (payload & 0xFFu) != 0;
+                        break;
+                    case 1:
+                        value.type = IniValueType::Integer;
+                        value.integer = static_cast<std::int32_t>(payload);
+                        break;
+                    case 2: {
+                        value.type = IniValueType::Float;
+                        std::memcpy(&value.number, &payload, sizeof(value.number));
+                        break;
+                    }
+                    case 3:
+                        value.type = IniValueType::String;
+                        if (!readString(payload, value.text)) {
+                            addDiag(valueOffset, "BINI: string offset out of range");
+                            return doc;
+                        }
+                        break;
+                    default:
+                        addDiag(valueOffset, "BINI: unknown value type");
+                        return doc;
+                }
+                entry.values.push_back(std::move(value));
+            }
+
+            for (std::size_t i = 0; i < entry.values.size(); ++i) {
+                if (i != 0) entry.value += ", ";
+                const IniValue& value = entry.values[i];
+                switch (value.type) {
+                    case IniValueType::Boolean:
+                        entry.value += value.boolean ? "true" : "false";
+                        break;
+                    case IniValueType::Integer:
+                        entry.value += std::to_string(value.integer);
+                        break;
+                    case IniValueType::Float:
+                        entry.value += formatFloat(value.number);
+                        break;
+                    case IniValueType::String:
+                        entry.value += value.text;
+                        break;
+                }
+            }
+            section.entries.push_back(std::move(entry));
+        }
+        doc.sections_.push_back(std::move(section));
     }
     return doc;
 }

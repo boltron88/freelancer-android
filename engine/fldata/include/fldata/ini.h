@@ -1,6 +1,6 @@
 #pragma once
 
-// Freelancer text INI reader.
+// Freelancer text and BINI binary INI reader.
 //
 // Dialect decisions (derived from read-only inspection of retail DATA/EXE
 // text INIs; BINI binary INIs are explicitly rejected):
@@ -18,10 +18,15 @@
 //     in it (use sections() to iterate repeated sections).
 //   * Malformed lines are skipped and recorded as diagnostics with their line
 //     number. Parse errors never throw or abort.
-//   * A file starting with the "BINI" magic is binary (not text INI); it yields
-//     a single diagnostic and an empty document.
+//   * A file starting with the "BINI" magic is decoded as binary INI: version 1
+//     header, sections of properties, 5-byte typed values (bool/int/float/
+//     string), NUL-terminated dictionary. Malformed binary input yields
+//     diagnostics; diagnostic.line is the 1-based byte offset.
+//   * BINI entries keep their typed values in IniEntry::values and also expose
+//     a comma-joined text form in IniEntry::value for the text accessors.
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,10 +34,22 @@
 
 namespace fldata {
 
+enum class IniValueType { Boolean, Integer, Float, String };
+
+struct IniValue {
+    IniValueType type = IniValueType::String;
+    bool boolean = false;
+    std::int32_t integer = 0;
+    float number = 0.0f;
+    std::string text;
+};
+
 struct IniEntry {
     std::string key;
     std::string value;
     std::size_t line = 0;
+    // Typed BINI values; empty for text INI entries.
+    std::vector<IniValue> values;
 };
 
 struct IniSection {
@@ -48,7 +65,7 @@ struct IniDiagnostic {
 
 class IniDocument {
 public:
-    // Parses text; malformed input produces diagnostics, never an exception.
+    // Parses text or BINI; malformed input produces diagnostics, never an exception.
     static IniDocument parse(std::string_view text);
 
     bool hasDiagnostics() const noexcept { return !diagnostics_.empty(); }
@@ -83,6 +100,8 @@ public:
                                                  std::string_view key) const;
 
 private:
+    static IniDocument parseBini(std::string_view data);
+
     std::vector<IniSection> sections_;
     std::vector<IniDiagnostic> diagnostics_;
 };

@@ -1,13 +1,14 @@
 # STATUS
 
-Last updated: 2026-12-28 (TASK-0003 complete)
+Last updated: 2026-12-28 (TASK-0004 complete)
 
 ## Current milestone
 M0 — Environment, asset inventory, architecture decision.
 - **VERIFIED** — Environment and asset inventory complete; full evidence in `reports/SESSION-0001.md`.
 - **VERIFIED** — TASK-0002 hello-Vulkan spike complete; native ARM64 Vulkan APK builds in Termux, installs, launches and renders on SM-S908E. Evidence in `reports/SESSION-0002.md` and `reports/SESSION-0002-hello-vulkan.png`.
 - **VERIFIED** — TASK-0003 text INI parser complete: `engine/fldata` library, host CTest tests (1/1 passed), arm64-v8a compilation in APK build, and read-only real-file validation; evidence in `reports/SESSION-0003.md`.
-- **NOT-STARTED** — BINI binary decoding (1,251 of 1,255 retail `.ini` files are BINI, including shiparch/equipment/universe), UTF/CMP/MAT parsing, importer, VFS.
+- **VERIFIED** — TASK-0004 BINI binary INI decoder complete: decodes into `fldata::IniDocument` with typed values, preserves order/duplicates, diagnostics on malformed input; synthetic tests pass, 1,251/1,251 retail BINI `.ini` files decode with 0 diagnostics, arm64-v8a APK builds; evidence in `reports/SESSION-0004.md`.
+- **NOT-STARTED** — UTF/CMP/MAT parsing, importer, VFS.
 - **NOT-STARTED** — Architecture decision (open items remain in `memory/DECISIONS.md`).
 
 ## Verified
@@ -23,9 +24,11 @@ M0 — Environment, asset inventory, architecture decision.
 - **IMPLEMENTED-UNVERIFIED** — Swapchain recreation on rotation/resume is coded but only the startup surfaceChanged recreation was observed.
 - **VERIFIED** — TASK-0003 INI parser: sections, keys, case-insensitive lookup, duplicate keys/sections, inline `;` comments, unspaced `;` and `=` in values, empty values, comma lists, typed string/int/float/bool accessors and list variants, malformed-line diagnostics (never throws), explicit BINI rejection. Tests pass via CTest locally; parser compiles for arm64-v8a via `app/src/main/cpp/CMakeLists.txt`.
 - **VERIFIED** — TASK-0003 real-file validation (read-only): `DATA/initialworld.ini` 56 sections / 3308 keys / 0 diagnostics; `EXE/freelancer.ini` 10 / 143 / 1 malformed line; `EXE/dacom.ini` 12 / 52 / 34; `EXE/dacomsrv.ini` 5 / 2 / 18; BINI samples shiparch/goods/universe rejected cleanly with 1 diagnostic each. No retail directory was modified; no game data committed.
-- **BLOCKED** — Reading retail shiparch/equipment/universe INI contents needs BINI decoding (1,251/1,255 retail `.ini` files start with BINI magic); not part of text INI parser, NOT-STARTED.
+- **VERIFIED** — TASK-0004 BINI decoder unblocks reading retail shiparch/equipment/universe: all 1,251 BINI files decoded with 0 diagnostics; all 1,255 retail `.ini` totals files=1255 bini=1251 text=4 sections=70333 keys=515061 diagnostics=53 ok=1252 failed=3 (3 legacy text failures: dacom.ini 34, dacomsrv.ini 18, freelancer.ini 1). Spot-checks: shiparch.ini 472/7009/0, goods.ini 168/1640/0, universe.ini 251/1630/0.
+- **VERIFIED** — TASK-0004 format sources recorded before use in `THIRD_PARTY.md`: skeeto/binitools README (Unlicense), treewyrm/freelancer docs/modules/INI.md (MIT); no code copied.
+- **VERIFIED** — TASK-0004 host tests pass (CTest 1/1, 0 warnings; existing text tests unchanged; synthetic BINI valid/malformed tests included) and `./gradlew assembleDebug` exit 0 with arm64-v8a `libfldata.a` and `app-debug.apk` (1,895,485 bytes). Device install/launch not re-run for this library-only task, NOT-STARTED.
 - **VERIFIED** — GitHub Actions run `52190814700` on TASK-0003 commit `ec6e959`: `host-tests` job passed in 5s (CMake configure/build/CTest) and `build` job passed in 1m15s (debug APK + artifact).
 - **NOT-STARTED** — SDL3-vs-JNI decision; game data/engine work.
 
 ## Next task
-Architecture decision in `memory/DECISIONS.md` remains open and BINI decoding is needed for most retail INIs; await next brief from reviewer.
+Architecture decision in `memory/DECISIONS.md` remains open; next data-layer items are UTF/CMP/MAT parsing and importer/VFS; await next brief from reviewer.
