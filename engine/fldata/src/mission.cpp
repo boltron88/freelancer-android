@@ -169,6 +169,7 @@ bool accept(State& state, const Offer& offer) {
     state.targetCount = offer.targetCount;
     state.progress = 0;
     state.reward = offer.reward;
+    state.faction = offer.faction;
     return true;
 }
 
@@ -203,6 +204,7 @@ void abandon(State& state) {
     state.targetCount = 0;
     state.progress = 0;
     state.reward = 0;
+    state.faction.clear();
 }
 
 void clearCompleted(State& state) {

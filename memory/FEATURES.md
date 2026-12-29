@@ -116,8 +116,13 @@ commodities, factions, missions) with verified/total per category.
       (TASK-0017 Li01 slice VERIFIED: 3 Liberty patrol NPCs on 2 circular
       routes with obstacle avoidance; TASK-0024 NPC facing travel direction
       VERIFIED by `npc_test` orientation/turn-angle checks and device flight
-      regression; other systems/patrol traffic, traders and faction logic
-      NOT-STARTED)
+      regression; TASK-0025 faction reputation VERIFIED in `fldata::faction`
+      and device: attitude gates NPC hostility and docking, market/dealer
+      prices scale 0.85..1.15 by rep, bar bribe +0.10 rep, mission success
+      delta, save v5 + v1-v4 migration; see `reports/SESSION-0025.md`;
+      other systems/patrol traffic, traders, bar NPCs, exact retail
+      mission/vignette rep curves and per-ship faction overrides
+      NOT-STARTED/IMPLEMENTED-UNVERIFIED)
 
 ## Bases & economy (T2)
 - [ ] Bar/ship/equipment/commodity rooms, NPC dialogue, job board,
@@ -129,9 +134,12 @@ commodities, factions, missions) with verified/total per category.
       Manhattan: 3 deterministic Bounty/Strike/Courier offers from retail
       diff2money/killablesolars tables, ACCEPT/ABANDON, marked NPC targets,
       objective HUD, combat/dock completion, payout, mission save v2 +
-      v1 migration; other-system boards, random vignette mission types,
-      reputation/faction effects, bar NPCs/rumours and campaign story
-      missions NOT-STARTED; TASK-0022 ship dealer + equipment dealer
+      v1 migration; TASK-0025 faction/reputation effects VERIFIED for
+      mission success/abort/failure events, NPC kill events wired, bar
+      bribe button and rep-based pricing, save v5; see
+      `reports/SESSION-0025.md`; other-system boards, random vignette
+      mission types, bar NPCs/rumours and campaign story missions
+      NOT-STARTED; TASK-0022 ship dealer + equipment dealer
       VERIFIED at docked Manhattan (`Li01_08_base`, ship offers fallback
       to `Li01_01_base`): data-driven ship packages/hull/hold/price,
       50% hull-price trade-in, loadout reset + render-thread CMP reload,

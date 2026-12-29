@@ -11,7 +11,7 @@
 // Simplifications vs retail vignette system: offers are generated locally from
 // those two tables instead of evaluating vignetteparams.ini nodes; only three
 // contract templates exist (Bounty, Strike, Courier) with fixed kill counts
-// (1, 2, 0) and no faction/reputation effects.
+// (1, 2, 0); faction is attached by the caller for reputation effects.
 
 #include <string>
 #include <vector>
@@ -42,6 +42,7 @@ struct Offer {
     int targetCount = 0;
     long long reward = 0;
     float difficulty = 0.0f;
+    std::string faction;  // board base local_faction for reputation effects
 };
 
 struct State {
@@ -56,6 +57,7 @@ struct State {
     int progress = 0;
     long long reward = 0;
     int serial = 0;  // persisted offer-pool generation counter
+    std::string faction;
 };
 
 std::vector<RewardRow> parseRewardTable(const std::string& diff2moneyIni);

@@ -7,6 +7,7 @@
 
 #include "fldata/dealer.h"
 #include "fldata/docking.h"
+#include "fldata/faction.h"
 #include "fldata/flight.h"
 #include "fldata/geometry.h"
 #include "fldata/ini.h"
@@ -100,7 +101,16 @@ std::string g_targetInfo;
 std::string g_baseInfo;
 std::string g_savePath;
 std::mutex g_tradeMutex;
+fldata::faction::Db g_factions;
 fldata::trade::PlayerState g_playerState;
+int g_repVersion = 0;
+std::string g_repNotice;
+std::string g_barNotice;
+std::string g_dockedBase;
+int g_targetAttitude = 0;
+
+static const char* attitudeLabel(fldata::faction::Attitude a);
+static float repForLocked(const std::string& factionNick);
 std::vector<fldata::trade::Commodity> g_market;
 std::string g_marketBase;
 std::string g_tradeNotice;
@@ -860,6 +870,9 @@ void initResourceNames(fldata::Vfs& vfs) {
             }
             if (ids > 0) nicks[lowerAscii(nick)] = static_cast<int>(ids);
         }
+    }
+    for (const auto& f : g_factions.factions) {
+        if (f.idsName > 0) nicks[lowerAscii(f.nickname)] = f.idsName;
     }
     // KillableSolar.string_id indexes OfferBribeResources (DLL #5) at 329680+slot.
     std::unordered_map<std::string, int> solarNicks;
@@ -2584,6 +2597,7 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                                : targetIdx;
             std::string targetInfo;
             std::string baseInfo;
+            int targetAttitude = 0;
             if (laneSnap.phase != fldata::tradelane::Phase::Idle) {
                 char lbuf[400];
                 std::snprintf(lbuf, sizeof(lbuf),
@@ -2654,6 +2668,24 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                               fldata::docking::phaseName(dockSnap.phase),
                               jumpable ? "YES" : "NO", jumpExtra.c_str(), laneExtra.c_str());
                 targetInfo = tbuf;
+                std::string factionNick = g_factions.baseFactionFor(o.base);
+                if (factionNick.empty()) factionNick = g_factions.baseFactionFor(o.nickname);
+                if (!factionNick.empty()) {
+                    float rep = 0.0f;
+                    {
+                        std::lock_guard<std::mutex> lock(g_tradeMutex);
+                        rep = repForLocked(factionNick);
+                    }
+                    auto att = g_factions.attitude(rep);
+                    targetAttitude = static_cast<int>(att);
+                    char fbuf[256];
+                    std::snprintf(fbuf, sizeof(fbuf), "\nFaction: %s (%s) rep=%+.2f",
+                                  resolveNickname(factionNick).c_str(), attitudeLabel(att), rep);
+                    targetInfo += fbuf;
+                    if (dockSnap.phase == fldata::docking::Phase::Docked) {
+                        baseInfo += fbuf;
+                    }
+                }
                 if (dockSnap.phase == fldata::docking::Phase::Docked) {
                     char bbuf[512];
                     std::snprintf(bbuf, sizeof(bbuf),
@@ -2661,7 +2693,7 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                                   "Commodity dealer below. Tap LAUNCH to return to space.",
                                   displayName.c_str(), displayName.c_str(), o.nickname.c_str(),
                                   o.archetype.c_str(), o.archetypeType.c_str(), o.idsName);
-                    baseInfo = bbuf;
+                    baseInfo = std::string(bbuf) + baseInfo;
                 }
             } else {
                 targetInfo = std::string("Target: none (tap TARGET) | phase=") +
@@ -2670,6 +2702,7 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
             std::lock_guard<std::mutex> lock(g_infoMutex);
             g_targetInfo = targetInfo;
             g_baseInfo = baseInfo;
+            g_targetAttitude = targetAttitude;
         }
         if (flightInfoTick % 120 == 0) {
             std::lock_guard<std::mutex> lock(g_infoMutex);
@@ -2891,6 +2924,39 @@ static bool savePlayerStateLocked() {
     return true;
 }
 
+// ---- Faction reputation helpers. "Locked" helpers require g_tradeMutex. ----
+static const char* attitudeLabel(fldata::faction::Attitude a) {
+    switch (a) {
+        case fldata::faction::Attitude::Hostile: return "HOSTILE";
+        case fldata::faction::Attitude::Friendly: return "FRIENDLY";
+        default: return "NEUTRAL";
+    }
+}
+
+static float repForLocked(const std::string& factionNick) {
+    auto it = g_playerState.reputation.find(factionNick);
+    return it == g_playerState.reputation.end() ? 0.0f : it->second;
+}
+
+static float priceMultiplierForBaseLocked(const std::string& base) {
+    std::string faction = g_factions.baseFactionFor(base);
+    return faction.empty() ? 1.0f : g_factions.priceMultiplier(repForLocked(faction));
+}
+
+static void applyRepEventLocked(const std::string& factionNick, const char* event) {
+    const auto* f = g_factions.find(factionNick);
+    if (!f) return;
+    g_factions.applyEvent(g_playerState.reputation, f->nickname, event);
+    ++g_repVersion;
+}
+
+static void applyRepDeltaLocked(const std::string& factionNick, float delta) {
+    const auto* f = g_factions.find(factionNick);
+    if (!f) return;
+    g_factions.applyChange(g_playerState.reputation, f->nickname, delta);
+    ++g_repVersion;
+}
+
 // Retail Manhattan base nickname; job board offers only live here.
 static bool isMissionBoardBase(const std::string& base) {
     return lowerAscii(base) == "li01_08_base";
@@ -2907,7 +2973,9 @@ static void completeMissionLocked(const char* how) {
     LOGI("mission: completed id=%d title=\"%s\" payout=%lld credits=%lld via=%s",
          m.id, m.title.c_str(), m.reward, g_playerState.credits, how);
     AndroidAudio::play("ui_gain_level");
+    std::string missionFaction = m.faction;
     fldata::mission::clearCompleted(m);
+    if (!missionFaction.empty()) applyRepEventLocked(missionFaction, "random_mission_success");
     ++g_missionVersion;
 }
 
@@ -2937,6 +3005,8 @@ static void rebuildMissionOffersLocked(fldata::Vfs* vfs, const Renderer& r,
             }
             g_missionOffers = fldata::mission::generateOffers(
                 table, solars, destinations, systemNick, g_playerState.mission.serial, 3);
+            std::string boardFaction = g_factions.baseFactionFor(boardBase);
+            for (auto& o : g_missionOffers) o.faction = boardFaction;
         }
     }
     if (g_missionOffers.empty()) g_missionNotice = "Job board unavailable: retail mission tables missing";
@@ -2964,7 +3034,12 @@ static void resetNewGameLocked(fldata::Vfs& vfs, const std::string& notice) {
     g_playerState = fldata::trade::PlayerState{};
     g_playerState.credits = credits;
     g_playerState.system = "Li01";
+    g_playerState.reputation = g_factions.startingReputation();
     g_tradeNotice = notice;
+    g_repNotice.clear();
+    g_barNotice.clear();
+    g_dockedBase.clear();
+    ++g_repVersion;
 }
 
 // Caller holds g_tradeMutex. Returns false for missing or corrupt saves.
@@ -2983,8 +3058,12 @@ static bool loadTradeStateFromDiskLocked(fldata::Vfs& vfs) {
                 if (cap <= 0) cap = fldata::trade::loadCargoCapacity(vfs, "bw_fighter");
                 if (cap > 0 && fldata::trade::cargoUsed(loaded) <= cap) {
                     g_playerState = loaded;
+                    if (g_playerState.reputation.empty())
+                        g_playerState.reputation = g_factions.startingReputation();
                     g_cargoCapacity = cap;
                     g_tradeNotice.clear();
+                    g_barNotice.clear();
+                    ++g_repVersion;
                     return true;
                 }
             }
@@ -3126,6 +3205,7 @@ static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::
         return;
     }
     bool dirty = false;
+    const float pm = priceMultiplierForBaseLocked(base);
     if (action == 1) {
         if (idx < 0 || idx >= static_cast<int>(g_shipOffers.size())) {
             g_dealerNotice = "Ship dealer data unavailable";
@@ -3134,7 +3214,8 @@ static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::
             const int tradeIn =
                 fldata::dealer::shipTradeInValue(
                     fldata::dealer::loadShipHullPrice(vfs, g_playerState.shipNick, 0));
-            const int cost = fldata::dealer::shipPurchaseCost(o.price, tradeIn);
+            const int listPrice = static_cast<int>(std::llround(o.price * pm));
+            const int cost = fldata::dealer::shipPurchaseCost(listPrice, tradeIn);
             if (g_playerState.credits < cost) {
                 g_dealerNotice = "Not enough credits for " + o.shipNick;
             } else if (fldata::trade::cargoUsed(g_playerState) > o.holdSize) {
@@ -3180,7 +3261,7 @@ static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::
                         fldata::dealer::loadShipHullPrice(vfs, o.shipNick, 0));
                 g_shipStockShieldNick = o.shieldNick;
                 std::ostringstream ss;
-                ss << "Bought " << o.shipNick << " (-$" << cost << ", list $" << o.price
+                ss << "Bought " << o.shipNick << " (-$" << cost << ", list $" << listPrice
                    << ", trade-in $" << tradeIn << ") hull " << o.maxHull << " hold "
                    << o.holdSize;
                 g_dealerNotice = ss.str();
@@ -3193,10 +3274,11 @@ static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::
             g_dealerNotice = "Equipment dealer data unavailable";
         } else {
             const auto& o = g_equipOffers[idx];
-            if (g_playerState.credits < o.price) {
+            const int price = static_cast<int>(std::llround(o.price * pm));
+            if (g_playerState.credits < price) {
                 g_dealerNotice = "Not enough credits for " + o.nickname;
             } else {
-                g_playerState.credits -= o.price;
+                g_playerState.credits -= price;
                 std::ostringstream ss;
                 if (o.kind == fldata::dealer::EquipOffer::Kind::Gun) {
                     g_playerState.gunNick = o.nickname;
@@ -3204,7 +3286,7 @@ static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::
                     g_npcCatalog.player.gunCount = std::max(1, g_npcWorld.playerGuns);
                     g_npcWorld.playerGuns = g_npcCatalog.player.gunCount;
                     g_npcWorld.playerWeapon = o.gun;
-                    ss << "Mounted " << o.nickname << " (-$" << o.price << ") dmg "
+                    ss << "Mounted " << o.nickname << " (-$" << price << ") dmg "
                        << o.gun.damage << " refire " << o.gun.refireDelay << " x"
                        << g_npcWorld.playerGuns;
                 } else {
@@ -3213,7 +3295,7 @@ static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::
                     g_npcWorld.playerMaxShield = o.shield.maxCapacity;
                     g_npcWorld.playerShield = o.shield.maxCapacity;
                     g_playerState.shield = o.shield.maxCapacity;
-                    ss << "Mounted " << o.nickname << " (-$" << o.price << ") shield "
+                    ss << "Mounted " << o.nickname << " (-$" << price << ") shield "
                        << o.shield.maxCapacity << " regen " << o.shield.regenRate;
                 }
                 g_dealerNotice = ss.str();
@@ -3229,7 +3311,8 @@ static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::
             g_dealerNotice = "No damage to repair";
         } else {
             const int kits = fldata::dealer::repairKitCount(missingHull, missingShield);
-            const int cost = kits * g_repairKitPrice;
+            const int kitPrice = static_cast<int>(std::llround(g_repairKitPrice * pm));
+            const int cost = kits * kitPrice;
             if (g_playerState.credits < cost) {
                 g_dealerNotice = "Repair costs $" + std::to_string(cost) + ": not enough credits";
             } else {
@@ -3341,10 +3424,13 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
     g_playerState.pitch = pitch;
     g_playerState.hull = hull;
     g_playerState.shield = shield;
+    g_dockedBase = docked ? base : "";
+    if (!docked) g_barNotice.clear();
     if (docked) {
         g_playerState.docked = true;
         g_playerState.station = base;
         if (changed) {
+            g_barNotice.clear();
             std::vector<fldata::trade::Commodity> market;
             std::string err;
             if (vfs && !base.empty() &&
@@ -3443,7 +3529,10 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
             }
         } else if (docked && isMissionBoardBase(base) && action == 1 &&
                    g_playerState.mission.active) {
+            std::string missionFaction = g_playerState.mission.faction;
             fldata::mission::abandon(g_playerState.mission);
+            if (!missionFaction.empty())
+                applyRepEventLocked(missionFaction, "random_mission_abortion");
             ++g_playerState.mission.serial;
             g_missionNotice = "Mission abandoned";
             LOGI("mission: abandoned");
@@ -3577,6 +3666,18 @@ void renderThread(ANativeWindow* window) {
             if (sceneVfs->empty()) {
                 setSceneInfo("Error: no imported Freelancer data");
             } else {
+                {
+                    auto rd = [&](const char* path) {
+                        std::string b, e;
+                        return sceneVfs->readFile(path, b, &e) ? b : std::string();
+                    };
+                    g_factions = fldata::faction::parseIni(
+                        rd("DATA/INITIALWORLD.ini"), rd("DATA/MISSIONS/empathy.ini"),
+                        rd("DATA/MISSIONS/faction_prop.ini"), rd("DATA/MISSIONS/mbases.ini"),
+                        rd("DATA/CHARACTERS/newcharacter.ini"));
+                    LOGI("factions: loaded=%zu bases=%zu player=%s", g_factions.factions.size(),
+                         g_factions.baseFaction.size(), g_factions.playerFaction.c_str());
+                }
                 initResourceNames(*sceneVfs);
                 buildUniverseMapSnapshot(*sceneVfs);
                 activeModelPath = modelPath;
@@ -3782,7 +3883,29 @@ void renderThread(ANativeWindow* window) {
                         float dy = g_flight.pos[1] - o.pos[1];
                         float dz = g_flight.pos[2] - o.pos[2];
                         float surface = std::max(0.0f, std::sqrt(dx * dx + dy * dy + dz * dz) - o.radius);
-                        if (fldata::docking::requestDock(g_dock, ti, true, surface <= kDockSurfaceRange)) {
+                        std::string baseNick = o.base.empty() ? o.nickname : o.base;
+                        std::string stationFaction = g_factions.baseFactionFor(baseNick);
+                        bool denied = false;
+                        if (!stationFaction.empty()) {
+                            float rep = 0.0f;
+                            {
+                                std::lock_guard<std::mutex> lock(g_tradeMutex);
+                                rep = repForLocked(stationFaction);
+                            }
+                            denied = g_factions.attitude(rep) == fldata::faction::Attitude::Hostile;
+                            if (denied) {
+                                std::string msg = "Docking denied: hostile with " +
+                                                  resolveNickname(stationFaction);
+                                {
+                                    std::lock_guard<std::mutex> lock(g_tradeMutex);
+                                    g_missionNotice = msg;
+                                }
+                                LOGI("%s (base=%s rep=%.2f)", msg.c_str(), baseNick.c_str(), rep);
+                            }
+                        }
+                        if (!denied &&
+                            fldata::docking::requestDock(g_dock, ti, true,
+                                                         surface <= kDockSurfaceRange)) {
                             g_flight.speed = 0.0f;
                         }
                     }
@@ -3857,6 +3980,16 @@ void renderThread(ANativeWindow* window) {
                         g_dock.phase == fldata::docking::Phase::Free) {
                         float fwd[3];
                         fldata::flight::forward(g_flight, fwd);
+                        {
+                            std::lock_guard<std::mutex> lock(g_tradeMutex);
+                            for (auto& npc : g_npcWorld.npcs) {
+                                if (npc.active && !npc.faction.empty()) {
+                                    npc.hostile =
+                                        g_factions.attitude(repForLocked(npc.faction)) ==
+                                        fldata::faction::Attitude::Hostile;
+                                }
+                            }
+                        }
                         fldata::npc::step(g_npcWorld, g_npcCatalog, fldata::flight::kFixedDt,
                                           {g_flight.pos[0], g_flight.pos[1], g_flight.pos[2]},
                                           {fwd[0], fwd[1], fwd[2]}, g_fireHeld.load());
@@ -3879,8 +4012,20 @@ void renderThread(ANativeWindow* window) {
                                 }
                             }
                             if (ev.rfind("kill ", 0) == 0) {
+                                std::string victim = ev.substr(5);
+                                std::string killedFaction;
+                                for (const auto& npc : g_npcWorld.npcs) {
+                                    if (npc.name == victim && !npc.faction.empty()) {
+                                        killedFaction = npc.faction;
+                                        break;
+                                    }
+                                }
                                 std::lock_guard<std::mutex> lock(g_tradeMutex);
-                                if (g_recentKills.size() < 32) g_recentKills.push_back(ev.substr(5));
+                                if (g_recentKills.size() < 32) g_recentKills.push_back(victim);
+                                if (!killedFaction.empty()) {
+                                    applyRepEventLocked(killedFaction, "object_destruction");
+                                    savePlayerStateLocked();
+                                }
                             }
                         }
                         if (g_npcWorld.playerRespawnPending) {
@@ -3890,6 +4035,15 @@ void renderThread(ANativeWindow* window) {
                             g_flight.roll = 0.0f;
                             g_flight.speed = 0.0f;
                             g_npcWorld.playerRespawnPending = false;
+                            {
+                                std::lock_guard<std::mutex> lock(g_tradeMutex);
+                                if (g_playerState.mission.active &&
+                                    !g_playerState.mission.faction.empty()) {
+                                    applyRepEventLocked(g_playerState.mission.faction,
+                                                        "random_mission_failure");
+                                    savePlayerStateLocked();
+                                }
+                            }
                             LOGI("npc: player respawned at Manhattan approach");
                         }
                     }
@@ -4312,6 +4466,18 @@ Java_com_freelancer_android_MainActivity_nativeGetTradeSummary(JNIEnv* env, jcla
         std::ostringstream ss;
         ss << "Credits: $" << g_playerState.credits << "   Cargo: "
            << fldata::trade::cargoUsed(g_playerState) << "/" << g_cargoCapacity;
+        if (!g_dockedBase.empty()) {
+            std::string f = g_factions.baseFactionFor(g_dockedBase);
+            if (!f.empty()) {
+                char rbuf[128];
+                std::snprintf(rbuf, sizeof(rbuf),
+                              "   |   %s %s rep=%+.2f  prices x%.2f (1 - 0.15*rep)",
+                              resolveNickname(f).c_str(),
+                              attitudeLabel(g_factions.attitude(repForLocked(f))),
+                              repForLocked(f), priceMultiplierForBaseLocked(g_dockedBase));
+                ss << rbuf;
+            }
+        }
         if (!g_tradeNotice.empty()) ss << "\n" << g_tradeNotice;
         text = ss.str();
     }
@@ -4333,11 +4499,13 @@ Java_com_freelancer_android_MainActivity_nativeGetMarketData(JNIEnv* env, jclass
         if (g_market.empty()) {
             ss << "No market data";
         } else {
+            const float pm = priceMultiplierForBaseLocked(g_marketBase);
             for (size_t i = 0; i < g_market.size(); ++i) {
                 const auto& c = g_market[i];
                 if (i) ss << "\n";
+                const int unitPrice = static_cast<int>(std::llround(c.price * pm));
                 ss << i << "|" << resolveCommodityDisplay(c.idsName, c.nickname) << "|"
-                   << c.nickname << "|" << c.price << "|"
+                   << c.nickname << "|" << unitPrice << "|"
                    << (c.baseSells ? 1 : 0) << "|" << (c.baseBuys ? 1 : 0) << "|"
                    << fldata::trade::cargoQty(g_playerState, c.nickname);
             }
@@ -4357,10 +4525,19 @@ Java_com_freelancer_android_MainActivity_nativeTrade(JNIEnv* env, jclass, jint i
             message = "No commodity market data.";
         } else {
             const auto& c = g_market[index];
+            const float pm = priceMultiplierForBaseLocked(g_marketBase);
             fldata::trade::TradeResult r =
-                buyGoods ? fldata::trade::buy(g_playerState, g_market, g_cargoCapacity, index, qty)
-                         : fldata::trade::sell(g_playerState, g_market, index, qty);
+                buyGoods ? fldata::trade::buy(g_playerState, g_market, g_cargoCapacity, index, qty,
+                                             pm)
+                         : fldata::trade::sell(g_playerState, g_market, index, qty, pm);
             if (r.error == fldata::trade::TradeError::None) {
+                std::string baseFaction = g_factions.baseFactionFor(g_marketBase);
+                if (!baseFaction.empty() && r.qty > 0) {
+                    // +0.001 rep per unit bought or sold, with empathy propagation.
+                    applyRepDeltaLocked(baseFaction,
+                                        fldata::faction::kTradeRepPerUnit *
+                                            static_cast<float>(r.qty));
+                }
                 bool saved = savePlayerStateLocked();
                 std::ostringstream ss;
                 const std::string goodName = resolveCommodityDisplay(c.idsName, c.nickname);
@@ -4479,16 +4656,18 @@ Java_com_freelancer_android_MainActivity_nativeGetDealerData(JNIEnv* env, jclass
         std::lock_guard<std::mutex> lock(g_tradeMutex);
         std::ostringstream ss;
         int usedCargo = fldata::trade::cargoUsed(g_playerState);
+        const float pm = priceMultiplierForBaseLocked(g_dealerBase);
         if (mode == 0) {
             for (size_t i = 0; i < g_shipOffers.size(); ++i) {
                 const auto& s = g_shipOffers[i];
                 if (i) ss << "\n";
-                const int net = fldata::dealer::shipPurchaseCost(s.price, g_shipTradeInValue);
+                const int listPrice = static_cast<int>(std::llround(s.price * pm));
+                const int net = fldata::dealer::shipPurchaseCost(listPrice, g_shipTradeInValue);
                 bool canBuy = g_playerState.credits >= net && usedCargo <= s.holdSize;
                 ss << i << "|" << resolveResourceName(s.idsName, s.shipNick) << "|"
                    << "HULL " << s.maxHull << "  HOLD " << s.holdSize << "  SHIELD "
                    << (s.shieldNick.empty() ? std::string("none") : s.shieldNick)
-                   << "  PKG " << s.package << "  LIST $" << s.price
+                   << "  PKG " << s.package << "  LIST $" << listPrice
                    << "  TRADE-IN $" << g_shipTradeInValue << "|" << net << "|"
                    << (canBuy ? 1 : 0) << "|BUY|1";
             }
@@ -4496,7 +4675,8 @@ Java_com_freelancer_android_MainActivity_nativeGetDealerData(JNIEnv* env, jclass
             for (size_t i = 0; i < g_equipOffers.size(); ++i) {
                 const auto& e = g_equipOffers[i];
                 if (i) ss << "\n";
-                bool canBuy = g_playerState.credits >= e.price;
+                const int price = static_cast<int>(std::llround(e.price * pm));
+                bool canBuy = g_playerState.credits >= price;
                 ss << i << "|" << resolveResourceName(e.idsName, e.nickname) << "|";
                 if (e.kind == fldata::dealer::EquipOffer::Kind::Gun) {
                     ss << "GUN  DMG " << static_cast<int>(e.gun.damage + 0.5f) << "  REFIRE "
@@ -4505,14 +4685,14 @@ Java_com_freelancer_android_MainActivity_nativeGetDealerData(JNIEnv* env, jclass
                     ss << "SHIELD  CAP " << static_cast<int>(e.shield.maxCapacity + 0.5f)
                        << "  REGEN " << static_cast<int>(e.shield.regenRate + 0.5f);
                 }
-                ss << "|" << e.price << "|" << (canBuy ? 1 : 0) << "|BUY+MOUNT|2";
+                ss << "|" << price << "|" << (canBuy ? 1 : 0) << "|BUY+MOUNT|2";
             }
             float maxHull = g_npcCatalog.player.hitPts;
             float maxShield = g_npcCatalog.player.shield.maxCapacity;
             float missingHull = std::max(0.0f, maxHull - g_playerState.hull);
             float missingShield = std::max(0.0f, maxShield - g_playerState.shield);
             int kits = fldata::dealer::repairKitCount(missingHull, missingShield);
-            int cost = kits * g_repairKitPrice;
+            int cost = kits * static_cast<int>(std::llround(g_repairKitPrice * pm));
             bool canRepair = kits > 0 && g_playerState.credits >= cost;
             if (!ss.str().empty()) ss << "\n";
             ss << "-1|REPAIR HULL/SHIELD|MISSING HULL " << static_cast<int>(missingHull + 0.5f)
@@ -4592,4 +4772,93 @@ Java_com_freelancer_android_MainActivity_nativeGetMapData(JNIEnv* env, jclass, j
 extern "C" JNIEXPORT void JNICALL
 Java_com_freelancer_android_MainActivity_nativeMapSetTarget(JNIEnv*, jclass, jint index) {
     g_mapTargetRequest.store(index);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetTargetAttitude(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_infoMutex);
+    return g_targetAttitude;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetReputationVersion(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    return g_repVersion;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetReputationData(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::ostringstream ss;
+        for (const auto& f : g_factions.factions) {
+            const float rep = repForLocked(f.nickname);
+            ss << f.nickname << "|" << resolveNickname(f.nickname) << "|"
+               << attitudeLabel(g_factions.attitude(rep)) << "|" << rep << "|"
+               << f.legality << "\n";
+        }
+        text = ss.str();
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetBarInfo(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::string faction = g_factions.baseFactionFor(g_dockedBase);
+        if (g_dockedBase.empty() || faction.empty()) {
+            text = "BAR: dock at a base to see bribe offers.";
+        } else {
+            const float rep = repForLocked(faction);
+            const auto att = g_factions.attitude(rep);
+            std::ostringstream ss;
+            if (!g_barNotice.empty()) ss << g_barNotice << "\n";
+            ss << "BAR: Bribe " << resolveNickname(faction) << " (+0.10 rep) - $"
+               << fldata::faction::bribeCost(rep) << " | " << attitudeLabel(att)
+               << " rep=" << std::showpos << rep << std::noshowpos;
+            if (rep >= fldata::faction::kRepMax - 0.001f) ss << " (maxed)";
+            text = ss.str();
+        }
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeRequestBribe(JNIEnv* env, jclass) {
+    std::string message;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::string faction = g_factions.baseFactionFor(g_dockedBase);
+        if (g_dockedBase.empty() || faction.empty()) {
+            message = "Not docked at a faction base.";
+        } else {
+            const std::string name = resolveNickname(faction);
+            const float rep = repForLocked(faction);
+            if (rep >= fldata::faction::kRepMax - 0.001f) {
+                message = "Reputation with " + name + " is already maxed.";
+            } else {
+                const long long cost = fldata::faction::bribeCost(rep);
+                if (g_playerState.credits < cost) {
+                    message = "Need $" + std::to_string(cost) + " for bribe; have $" +
+                              std::to_string(g_playerState.credits);
+                } else {
+                    g_playerState.credits -= cost;
+                    applyRepDeltaLocked(faction, fldata::faction::kBribeDelta);
+                    std::ostringstream ss;
+                    ss << "Bribed " << name << ": reputation " << std::showpos
+                       << fldata::faction::kBribeDelta << std::noshowpos << " (-$" << cost
+                       << ")";
+                    message = ss.str();
+                    savePlayerStateLocked();
+                    ++g_marketVersion;
+                    ++g_dealerVersion;
+                }
+            }
+            g_barNotice = message;
+        }
+    }
+    return env->NewStringUTF(message.c_str());
 }

@@ -3,6 +3,7 @@
 // Commodity market, player credits/cargo and local save persistence.
 // Pure data rules so they can be unit-tested without Vulkan or Android.
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,8 @@ struct PlayerState {
     std::string gunNick;
     std::string shieldNick;
     fldata::mission::State mission;
+    // faction nickname -> reputation in [-1, 1]
+    std::map<std::string, float> reputation;
 };
 
 // Parses one [BaseGood] block from market_commodities.ini and joins its
@@ -86,9 +89,9 @@ struct TradeResult {
 
 // qty is units (1 per UI tap); price is the base's single market price.
 TradeResult buy(PlayerState& s, const std::vector<Commodity>& market,
-                int cargoCapacity, int index, int qty);
+                int cargoCapacity, int index, int qty, float priceMultiplier = 1.0f);
 TradeResult sell(PlayerState& s, const std::vector<Commodity>& market,
-                 int index, int qty);
+                 int index, int qty, float priceMultiplier = 1.0f);
 const char* tradeErrorText(TradeError e);
 
 // Text save with version + FNV-1a checksum. parseSave is strict: any missing

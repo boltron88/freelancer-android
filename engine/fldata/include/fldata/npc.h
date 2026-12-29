@@ -87,6 +87,8 @@ struct Npc {
     bool alive = true;
     int typeIndex = 0;
     std::string name;
+    std::string faction;
+    bool hostile = false;
     Vec3 pos;
     Vec3 forward{0.0f, 0.0f, -1.0f};
     int routeLen = 0;

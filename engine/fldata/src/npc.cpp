@@ -295,6 +295,8 @@ void initWorld(World& world, const Catalog& catalog,
         n.alive = true;
         n.typeIndex = type;
         n.name = names[i];
+        // Loadout prefix matches faction_prop.ini npc_ship affiliation.
+        n.faction = (type == 1) ? "li_n_grp" : "li_p_grp";
         n.maxHull = spec.hitPts;
         n.hull = n.maxHull;
         n.maxShield = spec.shield.maxCapacity;
@@ -439,7 +441,7 @@ void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
                 }
                 Vec3 desired = normalize(sub(n.route[n.waypoint], n.pos));
                 float playerDist = distance(n.pos, playerPos);
-                if (playerDist > 1.0f && playerDist <= 800.0f) {
+                if (n.hostile && playerDist > 1.0f && playerDist <= 800.0f) {
                     // Player entered engagement range: turn to fight instead of continuing the patrol leg.
                     desired = playerDist < 150.0f
                                   ? normalize(sub(n.pos, playerPos))
@@ -475,7 +477,7 @@ void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
         const float range = weapon.muzzleVelocity * weapon.lifetime;
         Vec3 toPlayer = sub(playerPos, n.pos);
         float dist = length(toPlayer);
-        if (dist > 1.0f && dist <= range) {
+        if (n.hostile && dist > 1.0f && dist <= range) {
             Vec3 dir = scale(toPlayer, 1.0f / dist);
             if (dot(n.forward, dir) > 0.35f && n.fireCooldown <= 0.0f) {
                 Projectile* p = freeProjectile(world);

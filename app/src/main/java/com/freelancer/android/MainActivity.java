@@ -80,6 +80,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private LinearLayout missionRows;
     private TextView dealerInfoView;
     private LinearLayout dealerRows;
+    private TextView barInfoView;
     private int dealerMode = 0;
     private int dealerVersion = -2;
     private int missionVersion = -1;
@@ -416,8 +417,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 dealerVersion = -1;
                 refreshDealerUi();
             });
+            Button bribeButton = new Button(this);
+            bribeButton.setText("BAR: BRIBE");
+            bribeButton.setOnClickListener(v -> {
+                nativePlayUiSound();
+                nativeRequestBribe();
+                refreshTradeUi();
+            });
             dealerButtons.addView(shipDealerButton);
             dealerButtons.addView(equipDealerButton);
+            dealerButtons.addView(bribeButton);
             scrollContent.addView(dealerButtons);
             dealerInfoView = new TextView(this);
             dealerInfoView.setTextColor(Color.WHITE);
@@ -429,6 +438,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             dealerRows.setOrientation(LinearLayout.VERTICAL);
             dealerRows.setVisibility(View.GONE);
             scrollContent.addView(dealerRows);
+            barInfoView = new TextView(this);
+            barInfoView.setTextColor(Color.WHITE);
+            barInfoView.setTypeface(Typeface.MONOSPACE);
+            barInfoView.setTextSize(14f);
+            barInfoView.setPadding(0, 8, 0, 8);
+            scrollContent.addView(barInfoView);
             missionInfoView = new TextView(this);
             missionInfoView.setTextColor(Color.WHITE);
             missionInfoView.setTypeface(Typeface.MONOSPACE);
@@ -980,6 +995,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private void refreshTradeUi() {
         refreshMissionUi();
         refreshDealerUi();
+        if (barInfoView != null) {
+            String bar = nativeGetBarInfo();
+            if (bar != null && !bar.equals(barInfoView.getText().toString())) {
+                barInfoView.setText(bar);
+            }
+        }
         if (tradeSummary != null) {
             String summary = nativeGetTradeSummary();
             if (summary != null && !summary.equals(tradeSummary.getText().toString())) {
@@ -1124,5 +1145,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native String nativeGetDealerInfo();
     private static native String nativeGetDealerData(int mode);
     private static native void nativeDealerAction(int action, int index);
+    private static native String nativeGetBarInfo();
+    private static native String nativeRequestBribe();
     private static native String nativeValidateImport(String rootPath);
 }

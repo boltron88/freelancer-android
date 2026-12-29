@@ -152,10 +152,20 @@ int main() {
             {{0, 50, 0}, {0, 50, 2000}},
         };
         npc::initWorld(w2, c, face, {});
+        assert(w2.npcs[0].faction == "li_p_grp");
+        assert(w2.npcs[2].faction == "li_n_grp");
+        assert(!w2.npcs[0].hostile);
         w2.npcs[0].speed = 0.0f;
         w2.npcs[1].speed = 0.0f;
         w2.npcs[2].speed = 0.0f;
         npc::Vec3 p{0, 0, 300};
+        for (int i = 0; i < 480; ++i) {
+            npc::step(w2, c, 1.0f / 120.0f, p, {0, 0, 1}, false);
+        }
+        // Friendly/neutral factions never open fire.
+        assert(w2.npcShots == 0);
+        assert(w2.playerShield == w2.playerMaxShield && w2.playerHull == w2.playerMaxHull);
+        for (int i = 0; i < npc::kMaxNpcs; ++i) w2.npcs[i].hostile = true;
         for (int i = 0; i < 480; ++i) {
             npc::step(w2, c, 1.0f / 120.0f, p, {0, 0, 1}, false);
         }
@@ -229,7 +239,10 @@ int main() {
             {{0, 100, 0}, {0, 100, 2000}},
         };
         npc::initWorld(w, c, routes, {});
-        for (int i = 0; i < npc::kMaxNpcs; ++i) w.npcs[i].speed = 0.0f;
+        for (int i = 0; i < npc::kMaxNpcs; ++i) {
+            w.npcs[i].speed = 0.0f;
+            w.npcs[i].hostile = true;
+        }
         w.playerHull = 1.0f;
         w.playerShield = 0.0f;
         bool sawDeath = false;

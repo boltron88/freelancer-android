@@ -263,7 +263,7 @@ void addCargo(PlayerState& s, const std::string& good, int delta) {
 }
 
 TradeResult buy(PlayerState& s, const std::vector<Commodity>& market,
-                int cargoCapacity, int index, int qty) {
+                int cargoCapacity, int index, int qty, float priceMultiplier) {
     TradeResult r;
     r.qty = qty;
     if (index < 0 || index >= static_cast<int>(market.size())) {
@@ -279,7 +279,9 @@ TradeResult buy(PlayerState& s, const std::vector<Commodity>& market,
         r.error = TradeError::NotSoldHere;
         return r;
     }
-    long long cost = static_cast<long long>(c.price) * qty;
+    long long unit = std::llround(static_cast<double>(c.price) * priceMultiplier);
+    if (unit < 0) unit = 0;
+    long long cost = unit * qty;
     if (s.credits < cost) {
         r.error = TradeError::InsufficientCredits;
         return r;
@@ -295,7 +297,7 @@ TradeResult buy(PlayerState& s, const std::vector<Commodity>& market,
 }
 
 TradeResult sell(PlayerState& s, const std::vector<Commodity>& market,
-                 int index, int qty) {
+                 int index, int qty, float priceMultiplier) {
     TradeResult r;
     r.qty = qty;
     if (index < 0 || index >= static_cast<int>(market.size())) {
@@ -315,7 +317,9 @@ TradeResult sell(PlayerState& s, const std::vector<Commodity>& market,
         r.error = TradeError::NotEnoughCargo;
         return r;
     }
-    long long gain = static_cast<long long>(c.price) * qty;
+    long long unit = std::llround(static_cast<double>(c.price) * priceMultiplier);
+    if (unit < 0) unit = 0;
+    long long gain = unit * qty;
     s.credits += gain;
     addCargo(s, c.nickname, -qty);
     r.delta = gain;
@@ -338,7 +342,7 @@ const char* tradeErrorText(TradeError e) {
 
 std::string serializeSave(const PlayerState& s) {
     std::ostringstream body;
-    body << "version=4\n";
+    body << "version=5\n";
     body << "credits=" << s.credits << "\n";
     body << "cargo=";
     for (size_t i = 0; i < s.cargo.size(); ++i) {
@@ -367,11 +371,20 @@ std::string serializeSave(const PlayerState& s) {
     body << "mission_progress=" << m.progress << "\n";
     body << "mission_reward=" << m.reward << "\n";
     body << "mission_serial=" << m.serial << "\n";
+    body << "mission_faction=" << m.faction << "\n";
     body << "audio_volume=" << s.audioVolume << "\n";
     body << "audio_muted=" << (s.audioMuted ? 1 : 0) << "\n";
     body << "ship=" << s.shipNick << "\n";
     body << "equip_gun=" << s.gunNick << "\n";
     body << "equip_shield=" << s.shieldNick << "\n";
+    body << "reputation=";
+    bool firstRep = true;
+    for (const auto& [faction, rep] : s.reputation) {
+        if (!firstRep) body << ';';
+        firstRep = false;
+        body << faction << ':' << rep;
+    }
+    body << "\n";
     std::string prefix = body.str();
     std::ostringstream out;
     out << prefix << "checksum=" << std::hex << std::setw(16) << std::setfill('0')
@@ -445,11 +458,12 @@ bool parseSave(const std::string& data, PlayerState& out) {
         if (!get(k, v)) return false;
         vals.push_back(v);
     }
-    const bool v2 = (vals[0] == "2" || vals[0] == "3" || vals[0] == "4");
-    const bool v3 = (vals[0] == "3" || vals[0] == "4");
-    const bool v4 = (vals[0] == "4");
+    const bool v5 = (vals[0] == "5");
+    const bool v4 = (vals[0] == "4" || v5);
+    const bool v3 = (vals[0] == "3" || v4);
+    const bool v2 = (vals[0] == "2" || v3);
     if (vals[0] != "1" && !v2) return false;
-    if (fields.size() != (v4 ? 27u : (v3 ? 24u : (v2 ? 22u : 11u)))) return false;
+    if (fields.size() != (v5 ? 29u : (v4 ? 27u : (v3 ? 24u : (v2 ? 22u : 11u))))) return false;
     long long credits = 0;
     if (!parseInt(vals[1], credits) || credits < 0) return false;
 
@@ -573,6 +587,30 @@ bool parseSave(const std::string& data, PlayerState& out) {
         s.shipNick = ship;
         s.gunNick = gun;
         s.shieldNick = shield;
+    }
+    if (v5) {
+        std::string missionFaction, reputation;
+        if (!get("mission_faction", missionFaction) || !get("reputation", reputation)) return false;
+        if (!missionFaction.empty() &&
+            (missionFaction.size() > 96 || !safeToken(missionFaction))) {
+            return false;
+        }
+        s.mission.faction = missionFaction;
+        if (!reputation.empty()) {
+            for (const std::string& item : split(reputation, ';')) {
+                size_t colon = item.find(':');
+                if (colon == std::string::npos) return false;
+                std::string faction = item.substr(0, colon);
+                float rep = 0.0f;
+                if (!safeToken(faction) || faction.size() > 96 ||
+                    !parseFloat(item.substr(colon + 1), rep) ||
+                    !(rep >= -1.0f && rep <= 1.0f)) {
+                    return false;
+                }
+                if (s.reputation.count(faction) != 0) return false;
+                s.reputation[faction] = rep;
+            }
+        }
     }
     out = std::move(s);
     return true;
