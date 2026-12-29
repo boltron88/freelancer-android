@@ -14,6 +14,7 @@
 #include "fldata/jump.h"
 #include "fldata/material.h"
 #include "fldata/npc.h"
+#include "fldata/population.h"
 #include "fldata/resource.h"
 #include "fldata/system.h"
 #include "fldata/tradelane.h"
@@ -83,6 +84,9 @@ float g_homeSpawnYaw = 0.0f;
 fldata::npc::World g_npcWorld;
 bool g_npcCatalogLoaded = false;
 fldata::npc::Catalog g_npcCatalog;
+// Retail encounter population for the loaded system, owned by the render thread.
+fldata::population::SystemPopulation g_population;
+fldata::population::Spawner g_spawner;
 // Tradelane graph + transit state, owned by the render thread (guarded by g_flightMutex).
 fldata::tradelane::RingGraph g_ringGraph;
 fldata::tradelane::TransitState g_tradelane;
@@ -231,6 +235,7 @@ struct DrawCmd {
     uint32_t material = 0;
     int objectId = 0;  // 0 ship, 1 station (unused), 2 starfield, 3 Li01 instance
     uint32_t instance = UINT32_MAX;
+    int npcType = -1;  // objectId 4: ship model type (fighter/elite/freighter/transport)
 };
 
 struct SystemInstance {
@@ -313,9 +318,9 @@ struct Renderer {
     int projectileMatNpc = -1;
     int projectileMatPlayer = -1;
     int projectileMatExplosion = -1;
-    std::vector<DrawCmd> npcModelDraws[2];
-    float npcModelCenter[2][3] = {{0, 0, 0}, {0, 0, 0}};
-    float npcModelRadius[2] = {1.0f, 1.0f};
+    std::vector<DrawCmd> npcModelDraws[4];
+    float npcModelCenter[4][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+    float npcModelRadius[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     std::array<SystemInstance, fldata::npc::kMaxNpcs> npcInstances{};
     bool npcLoaded = false;
     bool modelLoaded = false;
@@ -2021,10 +2026,18 @@ void unloadScene(Renderer& r) {
     r.draws.clear();
     r.instances.clear();
     r.systemObjects.clear();
-    r.npcModelDraws[0].clear();
-    r.npcModelDraws[1].clear();
+    for (int t = 0; t < 4; ++t) r.npcModelDraws[t].clear();
     r.npcLoaded = false;
     g_npcWorld = fldata::npc::World{};
+    g_population = fldata::population::SystemPopulation{};
+    g_spawner.sys = nullptr;
+    g_spawner.tradeHubs.clear();
+    g_spawner.lastEncounter.clear();
+    g_spawner.lastFaction.clear();
+    g_spawner.lastShip.clear();
+    g_spawner.lastZone.clear();
+    g_spawner.spawnedTotal = 0;
+    g_spawner.despawnedTotal = 0;
     r.indexCount = 0;
     r.modelLoaded = false;
 }
@@ -2161,13 +2174,16 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
         if (!g_npcCatalogLoaded) {
             LOGE("npc catalog failed: %s", catErr.c_str());
         } else {
-            LOGI("npc catalog: player=%s guns=%d dmg=%.1f muzzle=%.0f | fighter=%s dmg=%.1f shield=%.0f | elite=%s dmg=%.1f shield=%.0f",
+            for (int t = 0; t < 4; ++t) {
+                LOGI("npc catalog type[%d]: %s dmg=%.1f shield=%.0f model=%s", t,
+                     g_npcCatalog.npcTypes[t].nickname.c_str(),
+                     g_npcCatalog.npcTypes[t].weapon.damage,
+                     g_npcCatalog.npcTypes[t].shield.maxCapacity,
+                     g_npcCatalog.npcTypes[t].modelPath.c_str());
+            }
+            LOGI("npc catalog: player=%s guns=%d dmg=%.1f muzzle=%.0f",
                  g_npcCatalog.player.nickname.c_str(), g_npcCatalog.player.gunCount,
-                 g_npcCatalog.player.weapon.damage, g_npcCatalog.player.weapon.muzzleVelocity,
-                 g_npcCatalog.npcTypes[0].nickname.c_str(), g_npcCatalog.npcTypes[0].weapon.damage,
-                 g_npcCatalog.npcTypes[0].shield.maxCapacity,
-                 g_npcCatalog.npcTypes[1].nickname.c_str(), g_npcCatalog.npcTypes[1].weapon.damage,
-                 g_npcCatalog.npcTypes[1].shield.maxCapacity);
+                 g_npcCatalog.player.weapon.damage, g_npcCatalog.player.weapon.muzzleVelocity);
         }
     }
     if (g_npcCatalogLoaded && !g_stockCaptured) {
@@ -2176,74 +2192,103 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
         g_stockGunCount = std::max(1, g_npcCatalog.player.gunCount);
         g_stockCaptured = true;
     }
-    if (g_npcCatalogLoaded && systemNick == "Li01") {
+    if (g_npcCatalogLoaded) {
         using namespace fldata::npc;
-        auto findPos = [&](const std::string& nick, Vec3& out) -> bool {
-            for (const auto& so : r.systemObjects) {
-                if (so.nickname == nick) {
-                    out = {so.pos[0], so.pos[1], so.pos[2]};
-                    return true;
+        std::vector<Obstacle> obstacles;
+        for (const auto& so : r.systemObjects) {
+            float rad = std::max(so.radius, so.solarRadius);
+            if (rad > 20.0f) obstacles.push_back({{so.pos[0], so.pos[1], so.pos[2]}, rad});
+        }
+        std::vector<std::vector<Vec3>> routes = {{{0.0f, 0.0f, 0.0f}}};
+        if (systemNick == "Li01") {
+            auto findPos = [&](const std::string& nick, Vec3& out) -> bool {
+                for (const auto& so : r.systemObjects) {
+                    if (so.nickname == nick) {
+                        out = {so.pos[0], so.pos[1], so.pos[2]};
+                        return true;
+                    }
                 }
-            }
-            return false;
-        };
-        Vec3 manh, depotP, depotH, ring147;
-        if (findPos("Li01_08", manh) && findPos("Li01_08_depot_polymers", depotP) &&
-            findPos("Li01_08_depot_hydrocarbons", depotH) &&
-            findPos("Li01_Trade_Lane_Ring_147", ring147)) {
-            // Derived from real Li01 object positions, with standoff offsets so
-            // patrol legs stay clear of station/depot meshes and pass the spawn corridor.
-            std::vector<Vec3> routeA = {
-                add(manh, {0, 250, 2050}),
-                add(manh, {-800, 250, 650}),
-                add(depotP, {0, 250, 500}),
-                add(ring147, {0, 250, 450}),
+                return false;
             };
-            std::vector<Vec3> routeB = {
-                add(manh, {0, 200, 1950}),
-                add(ring147, {-150, 320, 300}),
-                add(depotH, {-200, 300, 450}),
-                add(manh, {650, 300, 700}),
-            };
-            std::vector<Obstacle> obstacles;
+            Vec3 manh, depotP, depotH, ring147;
+            if (findPos("Li01_08", manh) && findPos("Li01_08_depot_polymers", depotP) &&
+                findPos("Li01_08_depot_hydrocarbons", depotH) &&
+                findPos("Li01_Trade_Lane_Ring_147", ring147)) {
+                // Derived from real Li01 object positions, with standoff offsets so
+                // patrol legs stay clear of station/depot meshes and pass the spawn corridor.
+                std::vector<Vec3> routeA = {
+                    add(manh, {0, 250, 2050}),
+                    add(manh, {-800, 250, 650}),
+                    add(depotP, {0, 250, 500}),
+                    add(ring147, {0, 250, 450}),
+                };
+                std::vector<Vec3> routeB = {
+                    add(manh, {0, 200, 1950}),
+                    add(ring147, {-150, 320, 300}),
+                    add(depotH, {-200, 300, 450}),
+                    add(manh, {650, 300, 700}),
+                };
+                routes = {routeA, routeB};
+            }
+        }
+        int loadedTypes = 0;
+        for (int t = 0; t < 4; ++t) {
+            if (g_npcCatalog.npcTypes[t].nickname.empty() ||
+                g_npcCatalog.npcTypes[t].modelPath.empty()) continue;
+            ModelStats st{};
+            std::string modelDataPath = "DATA/" + g_npcCatalog.npcTypes[t].modelPath;
+            if (appendModel(r, assets, vfs, modelDataPath,
+                            g_npcCatalog.npcTypes[t].materialLibraries, 4, allVertices,
+                            allIndices, st, r.npcModelDraws[t])) {
+                for (int a = 0; a < 3; ++a) r.npcModelCenter[t][a] = st.center[a];
+                r.npcModelRadius[t] = st.radius;
+                for (DrawCmd& c : r.npcModelDraws[t]) c.npcType = t;
+                ++loadedTypes;
+            } else {
+                LOGE("npc model failed: %s", g_npcCatalog.npcTypes[t].modelPath.c_str());
+            }
+        }
+        initWorld(g_npcWorld, g_npcCatalog, routes, obstacles);
+        if (loadedTypes > 0) {
+            r.npcLoaded = true;
+            for (int i = 0; i < kMaxNpcs; ++i) {
+                for (int t = 0; t < 4; ++t) {
+                    for (const DrawCmd& tpl : r.npcModelDraws[t]) {
+                        DrawCmd cmd = tpl;
+                        cmd.objectId = 4;
+                        cmd.instance = static_cast<uint32_t>(i);
+                        cmd.npcType = t;
+                        r.draws.push_back(cmd);
+                    }
+                }
+            }
+        }
+        std::string popErr;
+        bool popOk = fldata::population::loadSystemPopulation(vfs, systemNick, g_population, &popErr);
+        if (popOk && !g_population.zones.empty()) {
+            std::vector<Vec3> hubs;
             for (const auto& so : r.systemObjects) {
-                float rad = std::max(so.radius, so.solarRadius);
-                if (rad > 20.0f) obstacles.push_back({{so.pos[0], so.pos[1], so.pos[2]}, rad});
+                if (so.dockable && !so.base.empty())
+                    hubs.push_back({so.pos[0], so.pos[1], so.pos[2]});
             }
-            int loadedTypes = 0;
-            for (int t = 0; t < 2; ++t) {
-                ModelStats st{};
-                std::string modelDataPath = "DATA/" + g_npcCatalog.npcTypes[t].modelPath;
-                if (appendModel(r, assets, vfs, modelDataPath,
-                                g_npcCatalog.npcTypes[t].materialLibraries, 4, allVertices,
-                                allIndices, st, r.npcModelDraws[t])) {
-                    for (int a = 0; a < 3; ++a) r.npcModelCenter[t][a] = st.center[a];
-                    r.npcModelRadius[t] = st.radius;
-                    ++loadedTypes;
-                } else {
-                    LOGE("npc model failed: %s", g_npcCatalog.npcTypes[t].modelPath.c_str());
-                }
-            }
-            initWorld(g_npcWorld, g_npcCatalog, {routeA, routeB}, obstacles);
-            for (int i = 0; i < kMaxNpcs; ++i) {
-                int type = i == 2 ? 1 : 0;
-                for (const DrawCmd& tpl : r.npcModelDraws[type]) {
-                    DrawCmd d = tpl;
-                    d.objectId = 4;
-                    d.instance = static_cast<uint32_t>(i);
-                    r.draws.push_back(d);
-                }
-            }
-            r.npcLoaded = loadedTypes > 0;
-            LOGI("npc init: Li01 types=%d npcs=%d obstacles=%zu routes=4/4", loadedTypes, kMaxNpcs, obstacles.size());
-            for (int i = 0; i < kMaxNpcs; ++i) {
-                const Npc& n = g_npcWorld.npcs[i];
-                LOGI("npc spawn[%d] %s type=%s pos=(%.0f,%.0f,%.0f) route=%d wp=%d hull=%.0f shield=%.0f",
-                     i, n.name.c_str(), g_npcCatalog.npcTypes[n.typeIndex].nickname.c_str(),
-                     n.pos.x, n.pos.y, n.pos.z, n.routeLen, n.waypoint, n.hull, n.shield);
-            }
+            const auto& ps = g_population.stats;
+            LOGI("population: system=%s ok=1 zones=%d popZones=%d encDecl=%d encLoaded=%d "
+                 "formations=%d formTpl=%d npcShips=%d factions=%d classes=%d "
+                 "unresEnc=%d unNpc=%d unFac=%d unClass=%d unArch=%d",
+                 systemNick.c_str(), ps.zones, ps.populatedZones,
+                 ps.encountersDeclared, ps.encountersLoaded, ps.formations,
+                 ps.formationTemplates, static_cast<int>(g_population.npcShips.size()),
+                 static_cast<int>(g_population.factions.size()),
+                 static_cast<int>(g_population.shipClasses.size()),
+                 ps.unresolvedEncounters, ps.unresolvedNpcShips, ps.unresolvedFactions,
+                 ps.unresolvedShipClasses, ps.unresolvedArchetypes);
+            g_spawner.reset(&g_population, g_npcWorld, g_npcCatalog, 0x26u, hubs,
+                            {spawnTarget[0], spawnTarget[1], spawnTarget[2]});
+            LOGI("population: active=%d last=%s/%s/%s",
+                 g_spawner.activePopulation(g_npcWorld), g_spawner.lastEncounter.c_str(),
+                 g_spawner.lastFaction.c_str(), g_spawner.lastShip.c_str());
         } else {
-            LOGE("npc patrol skipped: missing Li01 waypoint objects");
+            LOGI("population: system=%s fallback legacy (%s)", systemNick.c_str(), popErr.c_str());
         }
     }
 
@@ -2541,20 +2586,23 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
             }
             nearName = resolveResourceName(nearIds, nearName);
             int npcAlive = fldata::npc::aliveNpcCount(g_npcWorld);
-            char fi[512];
+            char fi[768];
             std::snprintf(fi, sizeof(fi),
-                          "Flight: speed=%.0f m/s pos=(%.0f, %.0f, %.0f) yaw=%.2f pitch=%.2f roll=%.2f | nearest %s %.0f m | fps=%.0f draws=%u tris=%u | combat HULL=%.0f SHIELD=%.0f NPCs=%d kills=%d",
+                          "Flight: speed=%.0f m/s pos=(%.0f, %.0f, %.0f) yaw=%.2f pitch=%.2f roll=%.2f | nearest %s %.0f m | fps=%.0f draws=%u tris=%u | combat HULL=%.0f SHIELD=%.0f NPCs=%d kills=%d | pop=%d/%d zone=%s enc=%s fac=%s ship=%s",
                           st.speed, st.pos[0], st.pos[1], st.pos[2], st.yaw, st.pitch, st.roll,
                           nearName.c_str(), nearDist < 0.0f ? 0.0f : nearDist, hudFps,
                           r.drawnCalls, r.drawnTris, g_npcWorld.playerHull, g_npcWorld.playerShield,
-                          npcAlive, g_npcWorld.npcKills);
-            char ci[256];
+                          npcAlive, g_npcWorld.npcKills,
+                          g_spawner.activePopulation(g_npcWorld), fldata::npc::kMaxNpcs,
+                          g_spawner.lastZone.c_str(), g_spawner.lastEncounter.c_str(),
+                          g_spawner.lastFaction.c_str(), g_spawner.lastShip.c_str());
+            char ci[384];
             std::snprintf(ci, sizeof(ci),
-                          "HULL %.0f/%.0f   SHIELD %.0f/%.0f\nNPCs %d/3 alive   KILLS %d   RESPAWNS %d\nShots P%d N%d   Hits P%d N%d",
+                          "HULL %.0f/%.0f   SHIELD %.0f/%.0f\nNPCs %d/%d alive   KILLS %d   RESPAWNS %d\nShots P%d N%d   Hits P%d N%d",
                           g_npcWorld.playerHull, g_npcWorld.playerMaxHull,
                           g_npcWorld.playerShield, g_npcWorld.playerMaxShield,
-                          npcAlive, g_npcWorld.npcKills, g_npcWorld.npcRespawns,
-                          g_npcWorld.playerShots, g_npcWorld.npcShots,
+                          npcAlive, fldata::npc::kMaxNpcs, g_npcWorld.npcKills,
+                          g_npcWorld.npcRespawns, g_npcWorld.playerShots, g_npcWorld.npcShots,
                           g_npcWorld.playerHits, g_npcWorld.npcHits);
             std::string missionLine = "MISSION: none (job board at " +
                                       resolveNickname("Li01_08_base") + ")";
@@ -2713,12 +2761,12 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
             const fldata::npc::Npc& n = g_npcWorld.npcs[i];
             SystemInstance& ni = r.npcInstances[i];
             ni = SystemInstance{};
-            if (!n.alive) continue;
+            if (!n.alive || !n.active) continue;
             float f[3] = {n.forward.x, n.forward.y, n.forward.z};
             float fl = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
             if (fl < 1e-5f) { f[0] = 0; f[1] = 0; f[2] = -1; fl = 1; }
             for (float& c : f) c /= fl;
-            int type = std::max(0, std::min(1, n.typeIndex));
+            int type = std::max(0, std::min(3, n.typeIndex));
             const float* mc = r.npcModelCenter[type];
             fldata::npc::facingMatrices({f[0], f[1], f[2]}, ni.model, ni.rot);
             float rc[3];
@@ -2765,7 +2813,9 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                         inst = &r.instances[d.instance];
                     } else {
                         if (d.instance >= static_cast<uint32_t>(fldata::npc::kMaxNpcs)) continue;
-                        if (!g_npcWorld.npcs[d.instance].alive) continue;
+                        const fldata::npc::Npc& dn = g_npcWorld.npcs[d.instance];
+                        if (!dn.alive || !dn.active) continue;
+                        if (d.npcType >= 0 && dn.typeIndex != d.npcType) continue;
                         inst = &r.npcInstances[d.instance];
                     }
                     float dx = inst->center[0] - eye[0], dy = inst->center[1] - eye[1], dz = inst->center[2] - eye[2];
@@ -2946,8 +2996,20 @@ static float priceMultiplierForBaseLocked(const std::string& base) {
 static void applyRepEventLocked(const std::string& factionNick, const char* event) {
     const auto* f = g_factions.find(factionNick);
     if (!f) return;
-    g_factions.applyEvent(g_playerState.reputation, f->nickname, event);
+    const auto before = g_playerState.reputation;
+    const float delta = g_factions.applyEvent(g_playerState.reputation, f->nickname, event);
     ++g_repVersion;
+    std::string changed;
+    for (const auto& entry : g_playerState.reputation) {
+        const auto it = before.find(entry.first);
+        const float was = it == before.end() ? 0.0f : it->second;
+        if (entry.second == was) continue;
+        if (!changed.empty()) changed += " ";
+        changed += entry.first + ":" + std::to_string(was) + "->" +
+                   std::to_string(entry.second);
+    }
+    LOGI("rep event: faction=%s event=%s delta=%.2f changed=[%s]", f->nickname.c_str(), event,
+         delta, changed.c_str());
 }
 
 static void applyRepDeltaLocked(const std::string& factionNick, float delta) {
@@ -3018,11 +3080,13 @@ static void applyMissionTargetNamesLocked() {
     static const char* kDefaultNames[3] = {"Patrol Alpha", "Patrol Bravo", "Elite One"};
     const auto& m = g_playerState.mission;
     for (int i = 0; i < fldata::npc::kMaxNpcs; ++i) {
-        std::string want = kDefaultNames[i];
         if (m.active && m.kind != fldata::mission::Courier && i < m.targetCount) {
-            want = "TARGET:" + m.targetName;
+            std::string want = "TARGET:" + m.targetName;
+            if (g_npcWorld.npcs[i].name != want) g_npcWorld.npcs[i].name = want;
+        } else if (i < 3 && g_npcWorld.npcs[i].zoneIndex < 0) {
+            if (g_npcWorld.npcs[i].name != kDefaultNames[i])
+                g_npcWorld.npcs[i].name = kDefaultNames[i];
         }
-        if (g_npcWorld.npcs[i].name != want) g_npcWorld.npcs[i].name = want;
     }
 }
 
@@ -3989,6 +4053,19 @@ void renderThread(ANativeWindow* window) {
                                         fldata::faction::Attitude::Hostile;
                                 }
                             }
+                        }
+                        g_spawner.step(g_npcWorld, g_npcCatalog,
+                                       {g_flight.pos[0], g_flight.pos[1], g_flight.pos[2]});
+                        static int loggedSpawned = 0, loggedDespawned = 0;
+                        if (g_spawner.spawnedTotal != loggedSpawned ||
+                            g_spawner.despawnedTotal != loggedDespawned) {
+                            LOGI("population: spawn active=%d spawned=%d despawned=%d last=%s/%s/%s/%s",
+                                 g_spawner.activePopulation(g_npcWorld), g_spawner.spawnedTotal,
+                                 g_spawner.despawnedTotal, g_spawner.lastZone.c_str(),
+                                 g_spawner.lastEncounter.c_str(), g_spawner.lastFaction.c_str(),
+                                 g_spawner.lastShip.c_str());
+                            loggedSpawned = g_spawner.spawnedTotal;
+                            loggedDespawned = g_spawner.despawnedTotal;
                         }
                         fldata::npc::step(g_npcWorld, g_npcCatalog, fldata::flight::kFixedDt,
                                           {g_flight.pos[0], g_flight.pos[1], g_flight.pos[2]},

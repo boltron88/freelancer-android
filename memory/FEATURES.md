@@ -120,9 +120,13 @@ commodities, factions, missions) with verified/total per category.
       and device: attitude gates NPC hostility and docking, market/dealer
       prices scale 0.85..1.15 by rep, bar bribe +0.10 rep, mission success
       delta, save v5 + v1-v4 migration; see `reports/SESSION-0025.md`;
-      other systems/patrol traffic, traders, bar NPCs, exact retail
-      mission/vignette rep curves and per-ship faction overrides
-      NOT-STARTED/IMPLEMENTED-UNVERIFIED)
+      TASK-0026 retail encounter population VERIFIED in `fldata::population`:
+      zone/encounter/formation/tables parse across 52/53 systems, spawner
+      density/repop/despawn/formation/hostile+trader+patrol routes with
+      16-NPC cap, rep panel with real names/bars, on-device NPC-kill delta
+      and Outcast hostility; see `reports/SESSION-0026.md`; bar NPCs,
+      exact retail mission/vignette rep curves, per-ship faction overrides
+      and police contraband scans NOT-STARTED/IMPLEMENTED-UNVERIFIED)
 
 ## Bases & economy (T2)
 - [ ] Bar/ship/equipment/commodity rooms, NPC dialogue, job board,

@@ -254,6 +254,15 @@ bool parseCatalogText(const std::string& shiparchIni, const std::string& loadout
                      "li_n_li_elite_loadout01", out.npcTypes[1], error)) {
         return false;
     }
+    std::string ignored;
+    if (!resolveShip(shipDoc, loadoutDoc, weaponDoc, shieldDoc, "li_freighter",
+                     "co_li_freighter_loadout01", out.npcTypes[2], &ignored)) {
+        out.npcTypes[2] = ShipSpec{};
+    }
+    if (!resolveShip(shipDoc, loadoutDoc, weaponDoc, shieldDoc, "ge_transport",
+                     "co_li_freighter_loadout01", out.npcTypes[3], &ignored)) {
+        out.npcTypes[3] = ShipSpec{};
+    }
     return true;
 }
 
@@ -280,14 +289,14 @@ void initWorld(World& world, const Catalog& catalog,
     world.playerWeapon = catalog.player.weapon;
     world.playerGuns = std::max(1, catalog.player.gunCount);
 
-    const Vec3 formation[kMaxNpcs] = {
+    const Vec3 formation[3] = {
         {0.0f, 0.0f, 0.0f},
         {160.0f, 35.0f, 120.0f},
         {-120.0f, 70.0f, 150.0f},
     };
-    const char* names[kMaxNpcs] = {"Patrol Alpha", "Patrol Bravo", "Elite One"};
+    const char* names[3] = {"Patrol Alpha", "Patrol Bravo", "Elite One"};
 
-    for (int i = 0; i < kMaxNpcs; ++i) {
+    for (int i = 0; i < 3; ++i) {
         const int type = i == 2 ? 1 : 0;
         const ShipSpec& spec = catalog.npcTypes[type];
         Npc& n = world.npcs[i];
@@ -305,6 +314,7 @@ void initWorld(World& world, const Catalog& catalog,
         n.shieldRegenDelay = 0.0f;
         n.speed = kNpcSpeed;
         n.respawnTimer = 0.0f;
+        n.respawnDelay = kNpcRespawnSeconds;
 
         const std::vector<Vec3>* route = nullptr;
         if (!routes.empty()) {
@@ -363,10 +373,19 @@ void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
         // a 60-degree forward cone, otherwise shoot straight ahead.
         Vec3 aim = fwd;
         float bestDist = 1e9f;
+        const float shotSpeed = std::max(1.0f, world.playerWeapon.muzzleVelocity);
         for (int i = 0; i < kMaxNpcs; ++i) {
             const Npc& n = world.npcs[i];
             if (!n.active || !n.alive) continue;
-            Vec3 to = sub(n.pos, playerPos);
+            // Lead moving targets along their current velocity so auto-aim meets them.
+            Vec3 leadPos = n.pos;
+            if (n.routeLen > 0) {
+                for (int it = 0; it < 3; ++it) {
+                    float t = length(sub(leadPos, playerPos)) / shotSpeed;
+                    leadPos = add(n.pos, scale(n.forward, n.speed * t));
+                }
+            }
+            Vec3 to = sub(leadPos, playerPos);
             float d = length(to);
             if (d < 1.0f ||
                 d > world.playerWeapon.muzzleVelocity * world.playerWeapon.lifetime + 150.0f) continue;
@@ -437,6 +456,13 @@ void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
                 if (length(sub(n.route[0], n.pos)) > 5.0f) n.pos = add(n.pos, scale(n.forward, n.speed * dt));
             } else {
                 if (distance(n.pos, n.route[n.waypoint]) < 140.0f) {
+                    if (n.waypoint + 1 >= n.routeLen && n.behavior == "trade") {
+                        // Trade convoy finished its leg: dock/despawn at destination, repop later.
+                        n.alive = false;
+                        n.respawnTimer = n.respawnDelay > 0.0f ? n.respawnDelay : kNpcRespawnSeconds;
+                        pushEvent(world, "npc trade arrival " + n.name);
+                        continue;
+                    }
                     n.waypoint = (n.waypoint + 1) % n.routeLen;
                 }
                 Vec3 desired = normalize(sub(n.route[n.waypoint], n.pos));
@@ -527,7 +553,7 @@ void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
                         n.alive = false;
                         n.hull = 0.0f;
                         n.shield = 0.0f;
-                        n.respawnTimer = kNpcRespawnSeconds;
+                        n.respawnTimer = n.respawnDelay > 0.0f ? n.respawnDelay : kNpcRespawnSeconds;
                         spawnExplosion(world, n.pos);
                         ++world.npcKills;
                         pushEvent(world, "explode " + n.name);

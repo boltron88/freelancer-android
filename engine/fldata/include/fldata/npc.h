@@ -15,7 +15,7 @@ class Vfs;
 
 namespace fldata::npc {
 
-constexpr int kMaxNpcs = 3;
+constexpr int kMaxNpcs = 16;
 constexpr int kMaxProjectiles = 128;
 constexpr int kMaxExplosions = 8;
 constexpr int kMaxRoutePoints = 8;
@@ -69,7 +69,7 @@ struct ShipSpec {
 
 struct Catalog {
     ShipSpec player;
-    ShipSpec npcTypes[2];
+    ShipSpec npcTypes[4];  // fighter, elite, freighter, transport
 };
 
 bool loadCatalogFromVfs(Vfs& vfs, Catalog& out, std::string* error = nullptr);
@@ -100,6 +100,13 @@ struct Npc {
     float shieldRegenDelay = 0.0f;
     float fireCooldown = 0.0f;
     float respawnTimer = 0.0f;
+    float respawnDelay = kNpcRespawnSeconds;
+    // Population metadata (empty/-1 for the legacy scripted patrol).
+    std::string encounter;
+    std::string shipArchetype;
+    std::string behavior;
+    std::string zoneNickname;
+    int zoneIndex = -1;
 };
 
 struct Projectile {

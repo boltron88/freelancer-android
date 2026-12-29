@@ -210,6 +210,30 @@ int main() {
         assert(w.npcKills >= killsBefore);
     }
 
+    // Auto-aim leads a fast crossing target instead of shooting at its old position.
+    {
+        npc::Catalog c = makeCatalog();
+        npc::World w;
+        npc::initWorld(w, c, {{}, {}}, {});
+        for (int i = 0; i < npc::kMaxNpcs; ++i) w.npcs[i].active = false;
+        npc::Npc& n = w.npcs[0];
+        n = npc::Npc{};
+        n.active = true;
+        n.alive = true;
+        n.pos = {0, 0, -500};
+        n.forward = {1, 0, 0};
+        n.routeLen = 2;
+        n.route[0] = {0, 0, -500};
+        n.route[1] = {5000, 0, -500};
+        n.waypoint = 1;
+        n.speed = 150.0f;
+        n.hull = n.maxHull = 5000.0f;
+        for (int i = 0; i < 240 && w.playerHits == 0; ++i) {
+            npc::step(w, c, 1.0f / 120.0f, {0, 0, 0}, {0, 0, -1}, true);
+        }
+        assert(w.playerHits > 0);
+    }
+
     // Obstacle avoidance keeps the patrol out of a station-sized sphere.
     {
         npc::Catalog c = makeCatalog();
@@ -224,6 +248,7 @@ int main() {
         for (int i = 0; i < 2400; ++i) {
             npc::step(w, c, 1.0f / 120.0f, {0, 0, 5000}, {0, 0, -1}, false);
             for (int n = 0; n < npc::kMaxNpcs; ++n) {
+                if (!w.npcs[n].active) continue;
                 minDist = std::min(minDist, npc::length(w.npcs[n].pos));
             }
         }

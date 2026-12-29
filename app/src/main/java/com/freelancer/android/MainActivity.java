@@ -81,6 +81,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private TextView dealerInfoView;
     private LinearLayout dealerRows;
     private TextView barInfoView;
+    private LinearLayout repRows;
+    private int repVersion = -2;
     private int dealerMode = 0;
     private int dealerVersion = -2;
     private int missionVersion = -1;
@@ -424,9 +426,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 nativeRequestBribe();
                 refreshTradeUi();
             });
+            Button repButton = new Button(this);
+            repButton.setText("REPUTATION");
+            repButton.setOnClickListener(v -> {
+                nativePlayUiSound();
+                if (repRows != null) {
+                    repRows.setVisibility(repRows.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                }
+                refreshTradeUi();
+            });
             dealerButtons.addView(shipDealerButton);
             dealerButtons.addView(equipDealerButton);
             dealerButtons.addView(bribeButton);
+            dealerButtons.addView(repButton);
             scrollContent.addView(dealerButtons);
             dealerInfoView = new TextView(this);
             dealerInfoView.setTextColor(Color.WHITE);
@@ -444,6 +456,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             barInfoView.setTextSize(14f);
             barInfoView.setPadding(0, 8, 0, 8);
             scrollContent.addView(barInfoView);
+            repRows = new LinearLayout(this);
+            repRows.setOrientation(LinearLayout.VERTICAL);
+            repRows.setVisibility(View.GONE);
+            scrollContent.addView(repRows);
             missionInfoView = new TextView(this);
             missionInfoView.setTextColor(Color.WHITE);
             missionInfoView.setTypeface(Typeface.MONOSPACE);
@@ -992,9 +1008,53 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private void refreshReputationUi() {
+        if (repRows == null || repRows.getVisibility() != View.VISIBLE) return;
+        int version = nativeGetReputationVersion();
+        if (version == repVersion) return;
+        repVersion = version;
+        repRows.removeAllViews();
+        String data = nativeGetReputationData();
+        if (data == null || data.isEmpty()) return;
+        java.util.List<String[]> rows = new java.util.ArrayList<>();
+        for (String line : data.split("\n")) {
+            String[] f = line.split("\\|", -1);
+            if (f.length >= 4) rows.add(f);
+        }
+        rows.sort((a, b) -> {
+            try {
+                return Float.compare(Float.parseFloat(b[3]), Float.parseFloat(a[3]));
+            } catch (NumberFormatException e) {
+                return 0;
+            }
+        });
+        for (String[] f : rows) {
+            float rep;
+            try {
+                rep = Float.parseFloat(f[3]);
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            int filled = Math.max(0, Math.min(10,
+                    Math.round((Math.max(-1f, Math.min(1f, rep)) + 1f) * 5f)));
+            StringBuilder bar = new StringBuilder("[");
+            for (int i = 0; i < 10; i++) bar.append(i < filled ? '#' : '.');
+            bar.append("]");
+            TextView row = new TextView(this);
+            row.setText(f[1] + "  " + f[2] + "  " + String.format("%+.2f", rep) + "\n"
+                    + bar + "  " + (f.length > 4 ? f[4] : ""));
+            row.setTextColor(Color.WHITE);
+            row.setTypeface(Typeface.MONOSPACE);
+            row.setTextSize(13f);
+            row.setPadding(0, 6, 0, 6);
+            repRows.addView(row);
+        }
+    }
+
     private void refreshTradeUi() {
         refreshMissionUi();
         refreshDealerUi();
+        refreshReputationUi();
         if (barInfoView != null) {
             String bar = nativeGetBarInfo();
             if (bar != null && !bar.equals(barInfoView.getText().toString())) {
@@ -1147,5 +1207,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeDealerAction(int action, int index);
     private static native String nativeGetBarInfo();
     private static native String nativeRequestBribe();
+    private static native int nativeGetReputationVersion();
+    private static native String nativeGetReputationData();
     private static native String nativeValidateImport(String rootPath);
 }
