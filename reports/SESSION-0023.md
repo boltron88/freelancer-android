@@ -21,6 +21,16 @@ code was loaded or executed.
     entries (raw HTML/UTF-8 bytes) and tracks infocard presence.
   - Language selection prefers 1033, falls back to neutral 0 when 1033 is
     absent; global resource IDs are `libraryIndex*65536 + localId`.
+  - Exact ID -> DLL -> string mapping (verified against retail data):
+    library order from `freelancer.ini` `[Resources]` is 0 `resources.dll`,
+    1 `InfoCards.dll`, 2 `MiscText.dll`, 3 `NameResources.dll`,
+    4 `EquipResources.dll`, 5 `OfferBribeResources.dll`,
+    6 `MiscTextInfo2.dll`; `localId = (RT_STRING block_id - 1) * 16 + slot`.
+    Type 6 `RT_STRING` entries are UTF-16LE names (empty slots skipped);
+    type 23 `RT_HTML` entries are infocards (ids_info presence tracked, HTML
+    not rendered). Verified samples: `196609 = New York`,
+    `196768 = Battleship Missouri`; per-category counts below distinguish
+    names (type 6) and infocards (type 23).
   - `resolveCommodityName` handles retail `goods.ini` `commodity` goods that
     omit `ids_name` by normalized nickname-to-loaded-name matching, with
     nickname fallback.
@@ -37,8 +47,9 @@ code was loaded or executed.
     of raw `rm_*` nicknames, including inside mission descriptions.
   - Base/target/HUD labels, trader rows and transaction notices, ship dealer
     rows, equipment rows, mission board offers/active missions now display
-    resolved names; fallback is the existing nickname only when a resource ID
-    is missing.
+    resolved names; fallback chain is resolved name -> nickname -> decimal
+    ids number (last case when nickname is empty). Resolved strings are
+    cached once in memory at scene init.
   - Corrected hardcoded `Manhattan` strings for the Li01 job board to the
     actual resource name for `Li01_08_base` (`Newark Station`) and system
     `Li01` (`New York`). Existing historical notes that called
@@ -91,6 +102,11 @@ code was loaded or executed.
   ids_info fields are carried for future use).
 - **NOT-STARTED** — Infocard description panels, localized languages other
   than 1033/neutral, and non-Li01 dealer/market UI verification.
+
+## CI
+- **VERIFIED** — GitHub Actions run `52454787905` on TASK-0023 commit
+  `fa0bd76`: `host-tests` passed (CTest 16/16) and `build` passed (debug
+  arm64-v8a APK + artifact upload).
 
 ## Skipped / risk
 - Infocard HTML bodies are not rendered or sanitized for display; only
