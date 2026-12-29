@@ -39,6 +39,9 @@ struct PlayerState {
     float shield = 0.0f;
     float audioVolume = 0.8f;
     bool audioMuted = false;
+    std::string shipNick = "bw_fighter";
+    std::string gunNick;
+    std::string shieldNick;
     fldata::mission::State mission;
 };
 

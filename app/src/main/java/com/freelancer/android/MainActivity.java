@@ -76,6 +76,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private LinearLayout marketRows;
     private TextView missionInfoView;
     private LinearLayout missionRows;
+    private TextView dealerInfoView;
+    private LinearLayout dealerRows;
+    private int dealerMode = 0;
+    private int dealerVersion = -2;
     private int missionVersion = -1;
     private int marketVersion = -1;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -383,6 +387,37 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             ScrollView marketScroll = new ScrollView(this);
             LinearLayout scrollContent = new LinearLayout(this);
             scrollContent.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout dealerButtons = new LinearLayout(this);
+            dealerButtons.setOrientation(LinearLayout.HORIZONTAL);
+            Button shipDealerButton = new Button(this);
+            shipDealerButton.setText("SHIP DEALER");
+            shipDealerButton.setOnClickListener(v -> {
+                nativePlayUiSound();
+                dealerMode = dealerMode == 1 ? 0 : 1;
+                dealerVersion = -1;
+                refreshDealerUi();
+            });
+            Button equipDealerButton = new Button(this);
+            equipDealerButton.setText("EQUIP DEALER");
+            equipDealerButton.setOnClickListener(v -> {
+                nativePlayUiSound();
+                dealerMode = dealerMode == 2 ? 0 : 2;
+                dealerVersion = -1;
+                refreshDealerUi();
+            });
+            dealerButtons.addView(shipDealerButton);
+            dealerButtons.addView(equipDealerButton);
+            scrollContent.addView(dealerButtons);
+            dealerInfoView = new TextView(this);
+            dealerInfoView.setTextColor(Color.WHITE);
+            dealerInfoView.setTypeface(Typeface.MONOSPACE);
+            dealerInfoView.setTextSize(14f);
+            dealerInfoView.setPadding(0, 8, 0, 8);
+            scrollContent.addView(dealerInfoView);
+            dealerRows = new LinearLayout(this);
+            dealerRows.setOrientation(LinearLayout.VERTICAL);
+            dealerRows.setVisibility(View.GONE);
+            scrollContent.addView(dealerRows);
             missionInfoView = new TextView(this);
             missionInfoView.setTextColor(Color.WHITE);
             missionInfoView.setTypeface(Typeface.MONOSPACE);
@@ -856,8 +891,77 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private void refreshDealerUi() {
+        if (dealerInfoView == null) return;
+        String info = nativeGetDealerInfo();
+        if (info != null && !info.equals(dealerInfoView.getText().toString())) {
+            dealerInfoView.setText(info);
+        }
+        if (dealerRows == null) return;
+        if (dealerMode == 0) {
+            dealerRows.removeAllViews();
+            dealerRows.setVisibility(View.GONE);
+            dealerVersion = -2;
+            return;
+        }
+        int version = nativeGetDealerVersion();
+        if (version == dealerVersion) return;
+        dealerVersion = version;
+        dealerRows.removeAllViews();
+        dealerRows.setVisibility(View.VISIBLE);
+        String data = nativeGetDealerData(dealerMode - 1);
+        if (data == null || data.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("No dealer data for this base");
+            empty.setTextColor(Color.WHITE);
+            empty.setTextSize(15f);
+            dealerRows.addView(empty);
+            return;
+        }
+        for (String line : data.split("\n")) {
+            String[] f = line.split("\\|", -1);
+            if (f.length < 7) continue;
+            int index;
+            int actionCode;
+            try {
+                index = Integer.parseInt(f[0]);
+                actionCode = Integer.parseInt(f[6]);
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            boolean canBuy = "1".equals(f[4]);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = new TextView(this);
+            label.setText(f[1] + "  $" + f[3] + "\n" + f[2]);
+            label.setTextColor(Color.WHITE);
+            label.setTypeface(Typeface.MONOSPACE);
+            label.setTextSize(13f);
+            label.setPadding(0, 8, 8, 8);
+            row.addView(label, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button button = new Button(this);
+            button.setText(f[5]);
+            button.setTextSize(13f);
+            button.setTextColor(Color.WHITE);
+            button.setBackgroundColor(0xFF37474F);
+            button.setAlpha(canBuy ? 1f : 0.4f);
+            button.setEnabled(canBuy);
+            final int rowIndex = index;
+            button.setOnClickListener(v -> {
+                nativeDealerAction(actionCode, rowIndex);
+                dealerVersion = -1;
+                refreshDealerUi();
+            });
+            row.addView(button);
+            dealerRows.addView(row);
+        }
+    }
+
     private void refreshTradeUi() {
         refreshMissionUi();
+        refreshDealerUi();
         if (tradeSummary != null) {
             String summary = nativeGetTradeSummary();
             if (summary != null && !summary.equals(tradeSummary.getText().toString())) {
@@ -982,5 +1086,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native int nativeGetMarketVersion();
     private static native String nativeGetMarketData();
     private static native String nativeTrade(int index, int qty, boolean buy);
+    private static native int nativeGetDealerVersion();
+    private static native String nativeGetDealerInfo();
+    private static native String nativeGetDealerData(int mode);
+    private static native void nativeDealerAction(int action, int index);
     private static native String nativeValidateImport(String rootPath);
 }

@@ -124,9 +124,16 @@ commodities, factions, missions) with verified/total per category.
       objective HUD, combat/dock completion, payout, mission save v2 +
       v1 migration; other-system boards, random vignette mission types,
       reputation/faction effects, bar NPCs/rumours and campaign story
-      missions NOT-STARTED; ship/equipment dealers, other bases/systems
-      and rooms NOT-STARTED; see `reports/SESSION-0018.md` and
-      `reports/SESSION-0019.md`)
+      missions NOT-STARTED; TASK-0022 ship dealer + equipment dealer
+      VERIFIED at docked Manhattan (`Li01_08_base`, ship offers fallback
+      to `Li01_01_base`): data-driven ship packages/hull/hold/price,
+      50% hull-price trade-in, loadout reset + render-thread CMP reload,
+      primary gun mount (`hp_gun_special*`) and shield mount, 50% sell of
+      mounted non-stock gear, repair kits, persisted in save v4; see
+      `reports/SESSION-0022.md`; other bases/systems catalogs, per-hardpoint
+      mount rules, thrusters/missiles, fuel/ammo rearm, reputation gating,
+      and bar/equipment rooms NOT-STARTED; see `reports/SESSION-0018.md`,
+      `reports/SESSION-0019.md` and `reports/SESSION-0022.md`)
 
 ## Campaign (T3)
 - [ ] Intro + M01A/M01B, M02–M13: objectives, triggers, THN/RTC

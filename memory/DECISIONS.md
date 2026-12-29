@@ -135,3 +135,42 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
   track changes are hard cuts.
 - Out of scope / NOT-STARTED: dialogue/comms playback, base room ambience,
   3D rolloff, audio focus ducking, other-system device verification.
+
+## TASK-0022 — Ship and equipment dealers (2026-12-29)
+- Data sources are read-only retail INIs via `fldata::Vfs`/`IniDocument`
+  (`fldata::dealer`); no game data copied into repo/APK. Files/fields:
+  `market_ships.ini`/`market_misc.ini` `[BaseGood] base` + `MarketGood`
+  nicknames; `goods.ini` ship package `category=ship` `hull`/`addon`
+  shield, hull good `category=shiphull` `ship`/`price`; `shiparch.ini`
+  `hold_size`/`hit_pts`/`DA_archetype`/`material_library`;
+  `weapon_good.ini`/`weapon_equip.ini` gun `projectile_archetype`,
+  `refire_delay`, `muzzle_velocity`, `hp_gun_type`, munition
+  `hull_damage`/`lifetime`/`weapon_type`; `st_good.ini`/`st_equip.ini`
+  shield `max_capacity`/`regeneration_rate`; `misc_good.ini`
+  `ge_s_repair_01` price.
+- `Li01_08_base` (the app's Manhattan station nick) has no ship packages
+  in retail `market_ships.ini`; ship offers fall back to `Li01_01_base`
+  packages. Equipment offers use `Li01_08_base` `market_misc.ini`
+  directly. Other bases use the same loader data-driven
+  (IMPLEMENTED-UNVERIFIED beyond Li01 Manhattan).
+- Pricing: ship list = hull good price + resolvable addon prices; trade-in
+  = 50% of the current ship's hull good price (integer `/2`), net purchase
+  cost `max(list - trade-in, 0)`. Equipment sell = 50% of list price.
+  Repair cost = `ceil((missing hull + missing shield)/100)` kits times
+  `ge_s_repair_01` price. UI names are nicknames (no IDS text lookup).
+- Mount simplification: one primary gun slot model (`hp_gun_type`
+  `hp_gun_special*` offers only; mounted gun replaces player weapon across
+  all existing gun hardpoints, preserving stock `gunCount` e.g. x3) and one
+  shield model. Thrusters, missiles/turrets, per-hardpoint inventory and
+  ship cargo transfer UI are out of scope. Stock shield of a ship is not
+  sellable; selling an upgraded shield reverts to the ship's stock shield.
+- Save format stays backward compatible at `version=4`: adds `ship`,
+  `equip_gun`, `equip_shield`; v1-v3 parse with defaults
+  (`bw_fighter`, empty equipment). Save remains strict checksummed
+  FNV-1a with atomic writes; corruption still rejected.
+- Ship purchase clears mounted gun to stock catalog weapon and sets the
+  package stock shield, resets hull/shield to maxima and cargo capacity
+  from the new ship, and requests a render-thread scene/model reload
+  (`cv_startracker.cmp` for `ge_fighter2`); state persists across
+  relaunch. Stock shield nick is persisted so relaunch resolves the same
+  package shield.

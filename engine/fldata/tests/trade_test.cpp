@@ -128,6 +128,9 @@ int main() {
     s.mission.serial = 4;
     s.audioVolume = 0.65f;
     s.audioMuted = true;
+    s.shipNick = "test_ship";
+    s.gunNick = "test_gun";
+    s.shieldNick = "test_shield";
     std::string saved = serializeSave(s);
     PlayerState loaded;
     assert(parseSave(saved, loaded));
@@ -152,6 +155,31 @@ int main() {
     assert(loaded.mission.reward == 4200 && loaded.mission.serial == 4);
     assert(std::fabs(loaded.audioVolume - 0.65f) < 1e-4f);
     assert(loaded.audioMuted);
+    assert(loaded.shipNick == "test_ship");
+    assert(loaded.gunNick == "test_gun");
+    assert(loaded.shieldNick == "test_shield");
+
+    // Migration: a v3 save (24 fields, before ship/equipment) loads defaults.
+    std::string v3 = saved;
+    v3.replace(v3.find("version=4"), 9, "version=3");
+    for (const char* line : {"ship=", "equip_gun=", "equip_shield="}) {
+        size_t p = v3.find(line);
+        assert(p != std::string::npos);
+        v3.erase(p, v3.find('\n', p) - p + 1);
+    }
+    size_t ck = v3.find("checksum=");
+    uint64_t h3 = 1469598103934665603ULL;
+    for (size_t i = 0; i < ck; ++i) {
+        h3 ^= static_cast<unsigned char>(v3[i]);
+        h3 *= 1099511628211ULL;
+    }
+    std::ostringstream h3s;
+    h3s << std::hex << std::setw(16) << std::setfill('0') << h3 << "\n";
+    v3.replace(ck, v3.size() - ck, "checksum=" + h3s.str());
+    PlayerState migratedV3;
+    assert(parseSave(v3, migratedV3));
+    assert(migratedV3.shipNick == "bw_fighter");
+    assert(migratedV3.gunNick.empty() && migratedV3.shieldNick.empty());
 
     // Migration: a legacy v1 save (11 fields, no mission) loads inactive.
     std::string v1 =
@@ -183,7 +211,7 @@ int main() {
     std::string noChecksum = saved.substr(0, saved.find("checksum="));
     assert(!parseSave(noChecksum, corrupt));
     std::string wrongVersion = saved;
-    size_t v = wrongVersion.find("version=3");
+    size_t v = wrongVersion.find("version=4");
     assert(v != std::string::npos);
     wrongVersion.replace(v, 9, "version=9");
     // Recompute checksum isn't easy here; wrong version with old checksum is rejected anyway.

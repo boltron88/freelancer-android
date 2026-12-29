@@ -327,7 +327,7 @@ const char* tradeErrorText(TradeError e) {
 
 std::string serializeSave(const PlayerState& s) {
     std::ostringstream body;
-    body << "version=3\n";
+    body << "version=4\n";
     body << "credits=" << s.credits << "\n";
     body << "cargo=";
     for (size_t i = 0; i < s.cargo.size(); ++i) {
@@ -358,6 +358,9 @@ std::string serializeSave(const PlayerState& s) {
     body << "mission_serial=" << m.serial << "\n";
     body << "audio_volume=" << s.audioVolume << "\n";
     body << "audio_muted=" << (s.audioMuted ? 1 : 0) << "\n";
+    body << "ship=" << s.shipNick << "\n";
+    body << "equip_gun=" << s.gunNick << "\n";
+    body << "equip_shield=" << s.shieldNick << "\n";
     std::string prefix = body.str();
     std::ostringstream out;
     out << prefix << "checksum=" << std::hex << std::setw(16) << std::setfill('0')
@@ -431,10 +434,11 @@ bool parseSave(const std::string& data, PlayerState& out) {
         if (!get(k, v)) return false;
         vals.push_back(v);
     }
-    const bool v2 = (vals[0] == "2" || vals[0] == "3");
-    const bool v3 = (vals[0] == "3");
+    const bool v2 = (vals[0] == "2" || vals[0] == "3" || vals[0] == "4");
+    const bool v3 = (vals[0] == "3" || vals[0] == "4");
+    const bool v4 = (vals[0] == "4");
     if (vals[0] != "1" && !v2) return false;
-    if (fields.size() != (v3 ? 24u : (v2 ? 22u : 11u))) return false;
+    if (fields.size() != (v4 ? 27u : (v3 ? 24u : (v2 ? 22u : 11u)))) return false;
     long long credits = 0;
     if (!parseInt(vals[1], credits) || credits < 0) return false;
 
@@ -547,6 +551,17 @@ bool parseSave(const std::string& data, PlayerState& out) {
         if (mutedStr != "0" && mutedStr != "1") return false;
         s.audioVolume = vol;
         s.audioMuted = (mutedStr == "1");
+    }
+    if (v4) {
+        std::string ship, gun, shield;
+        if (!get("ship", ship) || !get("equip_gun", gun) || !get("equip_shield", shield)) return false;
+        if (!safeToken(ship) || (!gun.empty() && !safeToken(gun)) ||
+            (!shield.empty() && !safeToken(shield))) {
+            return false;
+        }
+        s.shipNick = ship;
+        s.gunNick = gun;
+        s.shieldNick = shield;
     }
     out = std::move(s);
     return true;

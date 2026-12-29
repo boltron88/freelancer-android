@@ -1,0 +1,4 @@
+12-29 16:23:32.842  9817  9855 I FLANDROID: dealer: Bought ge_fighter2 (-$9370, list $17020, trade-in $7650) hull 1800 hold 30 base=Li01_08_base
+12-29 16:23:33.489  9817  9855 I FLANDROID: dealer: ship model reloaded DATA/ships/civilian/cv_startracker/cv_startracker.cmp
+12-29 16:24:14.378 10230 10256 I FLANDROID: dealer: Mounted co_gun01_mark01 (-$450) dmg 14.7 refire 0.12 x3 base=Li01_08_base
+12-29 16:24:58.412 10230 10256 I FLANDROID: dealer: Sold co_gun01_mark01 (+$225) stock gun fc_ou_gun02_mark01 base=Li01_08_base

@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
 
+#include "fldata/dealer.h"
 #include "fldata/docking.h"
 #include "fldata/flight.h"
 #include "fldata/geometry.h"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -101,6 +103,24 @@ std::vector<fldata::mission::Offer> g_missionOffers;
 int g_missionVersion = 0;
 int g_pendingMissionAction = -1;
 int g_pendingMissionOffer = -1;
+std::vector<fldata::dealer::ShipOffer> g_shipOffers;
+std::vector<fldata::dealer::EquipOffer> g_equipOffers;
+std::string g_dealerBase;
+std::string g_dealerNotice;
+int g_dealerVersion = 0;
+int g_repairKitPrice = 200;
+int g_shipTradeInValue = 0;
+std::string g_shipStockShieldNick;
+int g_pendingDealerAction = 0;  // 1 buy ship, 2 buy/mount equipment, 3 repair, 4/5 sell
+int g_pendingDealerIndex = -1;
+fldata::npc::WeaponSpec g_stockWeapon;
+fldata::npc::ShieldSpec g_stockShield;
+int g_stockGunCount = 1;
+bool g_stockCaptured = false;
+// Render thread only: swap the player model on the next frame after a ship purchase.
+bool g_shipReloadRequested = false;
+std::string g_shipReloadModelPath;
+std::string g_shipReloadMaterialPath;
 std::vector<std::string> g_recentKills;
 bool g_missionBoardOpen = false;
 int g_cargoCapacity = 0;
@@ -1926,6 +1946,12 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
                  g_npcCatalog.npcTypes[1].shield.maxCapacity);
         }
     }
+    if (g_npcCatalogLoaded && !g_stockCaptured) {
+        g_stockWeapon = g_npcCatalog.player.weapon;
+        g_stockShield = g_npcCatalog.player.shield;
+        g_stockGunCount = std::max(1, g_npcCatalog.player.gunCount);
+        g_stockCaptured = true;
+    }
     if (g_npcCatalogLoaded && systemNick == "Li01") {
         using namespace fldata::npc;
         auto findPos = [&](const std::string& nick, Vec3& out) -> bool {
@@ -2740,7 +2766,6 @@ static void resetNewGameLocked(fldata::Vfs& vfs, const std::string& notice) {
 
 // Caller holds g_tradeMutex. Returns false for missing or corrupt saves.
 static bool loadTradeStateFromDiskLocked(fldata::Vfs& vfs) {
-    // shortcut: player hull is the bw_fighter used by this vertical slice, not ge_fighter from character creation.
     g_cargoCapacity = fldata::trade::loadCargoCapacity(vfs, "bw_fighter");
     std::string path = saveFilePath();
     if (!path.empty()) {
@@ -2749,11 +2774,16 @@ static bool loadTradeStateFromDiskLocked(fldata::Vfs& vfs) {
             std::ostringstream ss;
             ss << in.rdbuf();
             fldata::trade::PlayerState loaded;
-            if (fldata::trade::parseSave(ss.str(), loaded) &&
-                fldata::trade::cargoUsed(loaded) <= g_cargoCapacity) {
-                g_playerState = loaded;
-                g_tradeNotice.clear();
-                return true;
+            if (fldata::trade::parseSave(ss.str(), loaded)) {
+                if (loaded.shipNick.empty()) loaded.shipNick = "bw_fighter";
+                int cap = fldata::trade::loadCargoCapacity(vfs, loaded.shipNick);
+                if (cap <= 0) cap = fldata::trade::loadCargoCapacity(vfs, "bw_fighter");
+                if (cap > 0 && fldata::trade::cargoUsed(loaded) <= cap) {
+                    g_playerState = loaded;
+                    g_cargoCapacity = cap;
+                    g_tradeNotice.clear();
+                    return true;
+                }
             }
             std::string backup = path + ".corrupt";
             std::rename(path.c_str(), backup.c_str());
@@ -2808,6 +2838,273 @@ static void applySavedPlayerState(const Renderer& r) {
     }
 }
 
+static std::string virtualDataPath(std::string rel) {
+    for (char& c : rel) {
+        if (c == '\\') c = '/';
+    }
+    return "DATA/" + rel;
+}
+
+// Applies saved ship/gun/shield choices to the player catalog before a scene
+// load. Empty gun/shield keeps the stock loadout resolved from loadouts.ini.
+static bool applyLoadoutStateLocked(fldata::Vfs& vfs, std::string* modelPath,
+                                    std::string* matPath) {
+    std::string err;
+    const std::string shipNick = g_playerState.shipNick.empty() ? "bw_fighter" : g_playerState.shipNick;
+    fldata::dealer::ShipOffer ship;
+    bool shipOk = fldata::dealer::loadShipByNick(vfs, shipNick, ship, &err);
+    if (shipOk) {
+        g_npcCatalog.player.nickname = ship.shipNick;
+        g_npcCatalog.player.hitPts = ship.maxHull;
+        g_npcCatalog.player.modelPath = ship.modelPath;
+        g_npcCatalog.player.materialLibraries = {ship.materialLib};
+        g_cargoCapacity = ship.holdSize;
+        if (modelPath) *modelPath = virtualDataPath(ship.modelPath);
+        if (matPath) *matPath = virtualDataPath(ship.materialLib);
+    } else {
+        LOGI("dealer: ship '%s' unresolved (%s); keeping stock hull", shipNick.c_str(),
+             err.c_str());
+    }
+    bool gunOk = false;
+    if (!g_playerState.gunNick.empty()) {
+        fldata::dealer::EquipOffer gun;
+        if (fldata::dealer::loadGunByNick(vfs, g_playerState.gunNick, gun, &err)) {
+            g_npcCatalog.player.weapon = gun.gun;
+            gunOk = true;
+        } else {
+            LOGI("dealer: gun '%s' unresolved (%s)", g_playerState.gunNick.c_str(), err.c_str());
+        }
+    }
+    if (!gunOk && g_stockCaptured) {
+        g_npcCatalog.player.weapon = g_stockWeapon;
+        g_npcCatalog.player.gunCount = g_stockGunCount;
+    }
+    bool shieldOk = false;
+    if (!g_playerState.shieldNick.empty()) {
+        fldata::dealer::EquipOffer shield;
+        if (fldata::dealer::loadShieldByNick(vfs, g_playerState.shieldNick, shield, &err)) {
+            if (shield.shield.maxCapacity > 0.0f) {
+                g_npcCatalog.player.shield = shield.shield;
+                shieldOk = true;
+            }
+        } else {
+            LOGI("dealer: shield '%s' unresolved (%s)", g_playerState.shieldNick.c_str(),
+                 err.c_str());
+        }
+    }
+    if (!shieldOk) {
+        if (shipNick != "bw_fighter") {
+            fldata::npc::ShieldSpec stockShield;
+            if (fldata::dealer::loadShipStockShield(vfs, shipNick, stockShield)) {
+                g_npcCatalog.player.shield = stockShield;
+            }
+        } else if (!g_playerState.shieldNick.empty() && g_stockCaptured) {
+            g_npcCatalog.player.shield = g_stockShield;
+        }
+    }
+    g_npcWorld.playerMaxHull = g_npcCatalog.player.hitPts;
+    g_npcWorld.playerHull = g_npcWorld.playerMaxHull;
+    g_npcWorld.playerMaxShield = g_npcCatalog.player.shield.maxCapacity;
+    g_npcWorld.playerShield = g_npcWorld.playerMaxShield;
+    g_npcWorld.playerWeapon = g_npcCatalog.player.weapon;
+    g_npcWorld.playerGuns = std::max(1, g_npcCatalog.player.gunCount);
+    return shipOk;
+}
+
+static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::string& base) {
+    if (g_pendingDealerAction == 0) return;
+    const int action = g_pendingDealerAction;
+    const int idx = g_pendingDealerIndex;
+    g_pendingDealerAction = 0;
+    g_pendingDealerIndex = -1;
+    if (!docked) {
+        g_dealerNotice = "Dock at a base to use the dealer";
+        ++g_dealerVersion;
+        return;
+    }
+    bool dirty = false;
+    if (action == 1) {
+        if (idx < 0 || idx >= static_cast<int>(g_shipOffers.size())) {
+            g_dealerNotice = "Ship dealer data unavailable";
+        } else {
+            const auto& o = g_shipOffers[idx];
+            const int tradeIn =
+                fldata::dealer::shipTradeInValue(
+                    fldata::dealer::loadShipHullPrice(vfs, g_playerState.shipNick, 0));
+            const int cost = fldata::dealer::shipPurchaseCost(o.price, tradeIn);
+            if (g_playerState.credits < cost) {
+                g_dealerNotice = "Not enough credits for " + o.shipNick;
+            } else if (fldata::trade::cargoUsed(g_playerState) > o.holdSize) {
+                g_dealerNotice = "Cargo exceeds new ship hold";
+            } else {
+                g_playerState.credits -= cost;
+                g_playerState.shipNick = o.shipNick;
+                // Buying a ship replaces the old hull and mounted equipment with the package loadout.
+                g_playerState.gunNick.clear();
+                g_playerState.shieldNick = o.shieldNick;
+                g_npcCatalog.player.nickname = o.shipNick;
+                g_npcCatalog.player.hitPts = o.maxHull;
+                g_npcCatalog.player.modelPath = o.modelPath;
+                g_npcCatalog.player.materialLibraries = {o.materialLib};
+                g_cargoCapacity = o.holdSize;
+                if (g_stockCaptured) {
+                    g_npcCatalog.player.weapon = g_stockWeapon;
+                    g_npcCatalog.player.gunCount = g_stockGunCount;
+                }
+                if (!o.shieldNick.empty() && o.shield.maxCapacity > 0.0f) {
+                    g_npcCatalog.player.shield = o.shield;
+                } else {
+                    fldata::npc::ShieldSpec stockShield;
+                    if (fldata::dealer::loadShipStockShield(vfs, o.shipNick, stockShield)) {
+                        g_npcCatalog.player.shield = stockShield;
+                    }
+                }
+                const float maxHull = o.maxHull;
+                const float maxShield = g_npcCatalog.player.shield.maxCapacity;
+                g_npcWorld.playerMaxHull = maxHull;
+                g_npcWorld.playerHull = maxHull;
+                g_npcWorld.playerMaxShield = maxShield;
+                g_npcWorld.playerShield = maxShield;
+                g_npcWorld.playerWeapon = g_npcCatalog.player.weapon;
+                g_npcWorld.playerGuns = std::max(1, g_npcCatalog.player.gunCount);
+                g_playerState.hull = maxHull;
+                g_playerState.shield = maxShield;
+                g_shipReloadModelPath = virtualDataPath(o.modelPath);
+                g_shipReloadMaterialPath = virtualDataPath(o.materialLib);
+                g_shipReloadRequested = true;
+                g_shipTradeInValue =
+                    fldata::dealer::shipTradeInValue(
+                        fldata::dealer::loadShipHullPrice(vfs, o.shipNick, 0));
+                g_shipStockShieldNick = o.shieldNick;
+                std::ostringstream ss;
+                ss << "Bought " << o.shipNick << " (-$" << cost << ", list $" << o.price
+                   << ", trade-in $" << tradeIn << ") hull " << o.maxHull << " hold "
+                   << o.holdSize;
+                g_dealerNotice = ss.str();
+                dirty = true;
+                LOGI("dealer: %s base=%s", g_dealerNotice.c_str(), base.c_str());
+            }
+        }
+    } else if (action == 2) {
+        if (idx < 0 || idx >= static_cast<int>(g_equipOffers.size())) {
+            g_dealerNotice = "Equipment dealer data unavailable";
+        } else {
+            const auto& o = g_equipOffers[idx];
+            if (g_playerState.credits < o.price) {
+                g_dealerNotice = "Not enough credits for " + o.nickname;
+            } else {
+                g_playerState.credits -= o.price;
+                std::ostringstream ss;
+                if (o.kind == fldata::dealer::EquipOffer::Kind::Gun) {
+                    g_playerState.gunNick = o.nickname;
+                    g_npcCatalog.player.weapon = o.gun;
+                    g_npcCatalog.player.gunCount = std::max(1, g_npcWorld.playerGuns);
+                    g_npcWorld.playerGuns = g_npcCatalog.player.gunCount;
+                    g_npcWorld.playerWeapon = o.gun;
+                    ss << "Mounted " << o.nickname << " (-$" << o.price << ") dmg "
+                       << o.gun.damage << " refire " << o.gun.refireDelay << " x"
+                       << g_npcWorld.playerGuns;
+                } else {
+                    g_playerState.shieldNick = o.nickname;
+                    g_npcCatalog.player.shield = o.shield;
+                    g_npcWorld.playerMaxShield = o.shield.maxCapacity;
+                    g_npcWorld.playerShield = o.shield.maxCapacity;
+                    g_playerState.shield = o.shield.maxCapacity;
+                    ss << "Mounted " << o.nickname << " (-$" << o.price << ") shield "
+                       << o.shield.maxCapacity << " regen " << o.shield.regenRate;
+                }
+                g_dealerNotice = ss.str();
+                dirty = true;
+                LOGI("dealer: %s base=%s", g_dealerNotice.c_str(), base.c_str());
+            }
+        }
+    } else if (action == 3) {
+        const float missingHull = std::max(0.0f, g_npcWorld.playerMaxHull - g_npcWorld.playerHull);
+        const float missingShield =
+            std::max(0.0f, g_npcWorld.playerMaxShield - g_npcWorld.playerShield);
+        if (missingHull + missingShield <= 0.5f) {
+            g_dealerNotice = "No damage to repair";
+        } else {
+            const int kits = fldata::dealer::repairKitCount(missingHull, missingShield);
+            const int cost = kits * g_repairKitPrice;
+            if (g_playerState.credits < cost) {
+                g_dealerNotice = "Repair costs $" + std::to_string(cost) + ": not enough credits";
+            } else {
+                g_playerState.credits -= cost;
+                g_npcWorld.playerHull = g_npcWorld.playerMaxHull;
+                g_npcWorld.playerShield = g_npcWorld.playerMaxShield;
+                g_playerState.hull = g_npcWorld.playerMaxHull;
+                g_playerState.shield = g_npcWorld.playerMaxShield;
+                g_dealerNotice = "Repaired " + std::to_string(kits) + " kits (-$" +
+                                 std::to_string(cost) + ")";
+                dirty = true;
+                LOGI("dealer: %s base=%s", g_dealerNotice.c_str(), base.c_str());
+            }
+        }
+    } else if (action == 4 || action == 5) {
+        const bool sellingGun = action == 4;
+        const std::string nick =
+            sellingGun ? g_playerState.gunNick : g_playerState.shieldNick;
+        if (nick.empty()) {
+            g_dealerNotice = sellingGun ? "No mounted gun to sell" : "No mounted shield to sell";
+        } else {
+            const fldata::dealer::EquipOffer* offer = nullptr;
+            for (const auto& o : g_equipOffers) {
+                const bool kindMatch =
+                    sellingGun ? o.kind == fldata::dealer::EquipOffer::Kind::Gun
+                               : o.kind == fldata::dealer::EquipOffer::Kind::Shield;
+                if (kindMatch && lowerAscii(o.nickname) == lowerAscii(nick)) {
+                    offer = &o;
+                    break;
+                }
+            }
+            if (!offer) {
+                g_dealerNotice = "No buyer for " + nick + " at this base";
+            } else if (!sellingGun) {
+                fldata::npc::ShieldSpec stockShield = g_stockShield;
+                if (g_playerState.shipNick != "bw_fighter" || !g_stockCaptured) {
+                    if (!fldata::dealer::loadShipStockShield(vfs, g_playerState.shipNick,
+                                                             stockShield)) {
+                        stockShield = g_stockShield;
+                    }
+                }
+                if (lowerAscii(stockShield.nickname) == lowerAscii(nick)) {
+                    g_dealerNotice = "Cannot sell stock shield " + nick;
+                } else {
+                    const int sell = fldata::dealer::equipSellValue(offer->price);
+                    g_playerState.credits += sell;
+                    g_playerState.shieldNick = stockShield.nickname;
+                    g_npcCatalog.player.shield = stockShield;
+                    g_npcWorld.playerMaxShield = stockShield.maxCapacity;
+                    g_npcWorld.playerShield =
+                        std::min(g_npcWorld.playerShield, g_npcWorld.playerMaxShield);
+                    g_playerState.shield = g_npcWorld.playerShield;
+                    g_dealerNotice = "Sold " + nick + " (+$" + std::to_string(sell) +
+                                     ") stock shield " + stockShield.nickname;
+                    dirty = true;
+                    LOGI("dealer: %s base=%s", g_dealerNotice.c_str(), base.c_str());
+                }
+            } else {
+                const int sell = fldata::dealer::equipSellValue(offer->price);
+                g_playerState.credits += sell;
+                g_playerState.gunNick.clear();
+                if (g_stockCaptured) {
+                    g_npcCatalog.player.weapon = g_stockWeapon;
+                    g_npcCatalog.player.gunCount = g_stockGunCount;
+                }
+                g_npcWorld.playerWeapon = g_npcCatalog.player.weapon;
+                g_npcWorld.playerGuns = std::max(1, g_npcCatalog.player.gunCount);
+                g_dealerNotice = "Sold " + nick + " (+$" + std::to_string(sell) +
+                                 ") stock gun " + g_npcWorld.playerWeapon.nickname;
+                dirty = true;
+                LOGI("dealer: %s base=%s", g_dealerNotice.c_str(), base.c_str());
+            }
+        }
+    }
+    if (dirty) savePlayerStateLocked();
+    ++g_dealerVersion;
+}
+
 // Runs on the render thread each frame: loads the docked base's market and
 // autosaves on dock/launch transitions and every ~5 s while flying.
 static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::Vfs* vfs,
@@ -2858,6 +3155,32 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
                 g_tradeNotice = "No commodity market data for " + base;
             }
             ++g_marketVersion;
+            g_shipOffers.clear();
+            g_equipOffers.clear();
+            g_dealerBase = base;
+            g_dealerNotice.clear();
+            if (vfs && !base.empty()) {
+                std::string derr;
+                fldata::dealer::loadShipOffers(*vfs, base, g_shipOffers, &derr);
+                // Manhattan (Li01_08_base) has no ship rows in market_ships.ini;
+                // its ship dealer rows live under the system's capital Li01_01_base.
+                if (g_shipOffers.empty() && lowerAscii(base) == "li01_08_base") {
+                    std::vector<fldata::dealer::ShipOffer> fallback;
+                    if (fldata::dealer::loadShipOffers(*vfs, "Li01_01_base", fallback, &derr)) {
+                        g_shipOffers = std::move(fallback);
+                    }
+                }
+                fldata::dealer::loadEquipOffers(*vfs, base, g_equipOffers, &derr);
+                g_repairKitPrice = fldata::dealer::loadRepairKitPrice(*vfs, 200);
+                g_shipTradeInValue = fldata::dealer::shipTradeInValue(
+                    fldata::dealer::loadShipHullPrice(*vfs, g_playerState.shipNick, 0));
+                fldata::npc::ShieldSpec stockShield = g_stockShield;
+                if (g_playerState.shipNick != "bw_fighter" || !g_stockCaptured) {
+                    fldata::dealer::loadShipStockShield(*vfs, g_playerState.shipNick, stockShield);
+                }
+                g_shipStockShieldNick = stockShield.nickname;
+            }
+            ++g_dealerVersion;
         }
     } else {
         g_playerState.docked = false;
@@ -2866,6 +3189,12 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
             g_market.clear();
             g_marketBase.clear();
             ++g_marketVersion;
+        }
+        if (!g_shipOffers.empty() || !g_equipOffers.empty() || !g_dealerBase.empty()) {
+            g_shipOffers.clear();
+            g_equipOffers.clear();
+            g_dealerBase.clear();
+            ++g_dealerVersion;
         }
     }
     bool missionDirty = false;
@@ -2945,6 +3274,7 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
     }
     g_missionBoardOpen = onBoard;
     applyMissionTargetNamesLocked();
+    if (vfs) processDealerActionLocked(*vfs, docked, base);
     if (changed || forceSave || missionDirty) savePlayerStateLocked();
     if (docked != prevDocked) {
         AndroidAudio::play(docked ? "ui_use_shield_battery_success" : "ui_use_nanobots_success");
@@ -3061,6 +3391,7 @@ void renderThread(ANativeWindow* window) {
                     }
                     audioVolume = g_playerState.audioVolume;
                     audioMuted = g_playerState.audioMuted;
+                    applyLoadoutStateLocked(*sceneVfs, &activeModelPath, &activeMaterialPath);
                 }
                 bool loaded = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath,
                                         activeMaterialPath, startSystem,
@@ -3069,6 +3400,7 @@ void renderThread(ANativeWindow* window) {
                 if (!loaded && startSystem != "Li01") {
                     std::lock_guard<std::mutex> lock(g_tradeMutex);
                     resetNewGameLocked(*sceneVfs, "Save system failed to load - started new game");
+                    applyLoadoutStateLocked(*sceneVfs, &activeModelPath, &activeMaterialPath);
                     savedState = false;
                     startSystem = "Li01";
                     loaded = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath,
@@ -3091,7 +3423,13 @@ void renderThread(ANativeWindow* window) {
                         g_dock = fldata::docking::State{};
                         g_targetIndex = -1;
                     }
-                    if (savedState) applySavedPlayerState(r);
+                    if (savedState) {
+                        {
+                            std::lock_guard<std::mutex> lock(g_tradeMutex);
+                            applyLoadoutStateLocked(*sceneVfs, nullptr, nullptr);
+                        }
+                        applySavedPlayerState(r);
+                    }
                     AndroidAudio::init(sceneVfs.get(), audioVolume, audioMuted);
                 } else {
                     AndroidAudio::init(sceneVfs.get(), audioVolume, audioMuted);
@@ -3428,6 +3766,22 @@ void renderThread(ANativeWindow* window) {
                 }
             }
             syncTradeState(r, activeSystemNick, sceneVfs.get(), periodicSave);
+            if (g_shipReloadRequested && sceneVfs && sceneAssets) {
+                g_shipReloadRequested = false;
+                std::string newModel = g_shipReloadModelPath;
+                std::string newMat = g_shipReloadMaterialPath;
+                float spawnPos[3] = {0, 300, 2400};
+                float spawnYaw = 0.0f;
+                if (loadScene(r, *sceneVfs, *sceneAssets, newModel, newMat, activeSystemNick,
+                              "", false, false, false, spawnPos, spawnYaw)) {
+                    activeModelPath = newModel;
+                    activeMaterialPath = newMat;
+                    applySavedPlayerState(r);
+                    LOGI("dealer: ship model reloaded %s", newModel.c_str());
+                } else {
+                    LOGE("dealer: ship model reload failed %s", newModel.c_str());
+                }
+            }
             if (g_resizeRequested.exchange(false)) {
                 LOGI("Surface resized to %ux%u, recreating swapchain",
                      g_windowWidth.load(), g_windowHeight.load());
@@ -3870,6 +4224,112 @@ Java_com_freelancer_android_MainActivity_nativeMissionAction(JNIEnv*, jclass, ji
     std::lock_guard<std::mutex> lock(g_tradeMutex);
     g_pendingMissionAction = action;
     g_pendingMissionOffer = index;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetDealerVersion(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    return g_dealerVersion;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetDealerInfo(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::ostringstream ss;
+        const auto& p = g_npcCatalog.player;
+        ss << "SHIP " << (p.nickname.empty() ? g_playerState.shipNick : p.nickname)
+           << "  HULL " << static_cast<int>(g_playerState.hull + 0.5f) << "/"
+           << static_cast<int>(p.hitPts + 0.5f)
+           << "  SHIELD " << static_cast<int>(g_playerState.shield + 0.5f) << "/"
+           << static_cast<int>(p.shield.maxCapacity + 0.5f)
+           << "  GUN " << p.weapon.nickname << " DMG "
+           << static_cast<int>(p.weapon.damage * p.gunCount + 0.5f)
+           << "  CARGO " << fldata::trade::cargoUsed(g_playerState) << "/" << g_cargoCapacity;
+        if (!g_dealerNotice.empty()) ss << "\n" << g_dealerNotice;
+        text = ss.str();
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetDealerData(JNIEnv* env, jclass, jint mode) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        std::ostringstream ss;
+        int usedCargo = fldata::trade::cargoUsed(g_playerState);
+        if (mode == 0) {
+            for (size_t i = 0; i < g_shipOffers.size(); ++i) {
+                const auto& s = g_shipOffers[i];
+                if (i) ss << "\n";
+                const int net = fldata::dealer::shipPurchaseCost(s.price, g_shipTradeInValue);
+                bool canBuy = g_playerState.credits >= net && usedCargo <= s.holdSize;
+                ss << i << "|" << s.shipNick << "|"
+                   << "HULL " << s.maxHull << "  HOLD " << s.holdSize << "  SHIELD "
+                   << (s.shieldNick.empty() ? std::string("none") : s.shieldNick)
+                   << "  PKG " << s.package << "  LIST $" << s.price
+                   << "  TRADE-IN $" << g_shipTradeInValue << "|" << net << "|"
+                   << (canBuy ? 1 : 0) << "|BUY|1";
+            }
+        } else if (mode == 1) {
+            for (size_t i = 0; i < g_equipOffers.size(); ++i) {
+                const auto& e = g_equipOffers[i];
+                if (i) ss << "\n";
+                bool canBuy = g_playerState.credits >= e.price;
+                ss << i << "|" << e.nickname << "|";
+                if (e.kind == fldata::dealer::EquipOffer::Kind::Gun) {
+                    ss << "GUN  DMG " << static_cast<int>(e.gun.damage + 0.5f) << "  REFIRE "
+                       << static_cast<int>(e.gun.refireDelay * 1000.0f + 0.5f) << "ms";
+                } else {
+                    ss << "SHIELD  CAP " << static_cast<int>(e.shield.maxCapacity + 0.5f)
+                       << "  REGEN " << static_cast<int>(e.shield.regenRate + 0.5f);
+                }
+                ss << "|" << e.price << "|" << (canBuy ? 1 : 0) << "|BUY+MOUNT|2";
+            }
+            float maxHull = g_npcCatalog.player.hitPts;
+            float maxShield = g_npcCatalog.player.shield.maxCapacity;
+            float missingHull = std::max(0.0f, maxHull - g_playerState.hull);
+            float missingShield = std::max(0.0f, maxShield - g_playerState.shield);
+            int kits = fldata::dealer::repairKitCount(missingHull, missingShield);
+            int cost = kits * g_repairKitPrice;
+            bool canRepair = kits > 0 && g_playerState.credits >= cost;
+            if (!ss.str().empty()) ss << "\n";
+            ss << "-1|REPAIR HULL/SHIELD|MISSING HULL " << static_cast<int>(missingHull + 0.5f)
+               << "  SHIELD " << static_cast<int>(missingShield + 0.5f) << "  KITS " << kits
+               << "|" << cost << "|" << (canRepair ? 1 : 0) << "|REPAIR|3";
+            auto emitSell = [&](fldata::dealer::EquipOffer::Kind kind, const std::string& nick,
+                                int rowIndex, int actionCode, const char* label) {
+                if (nick.empty()) return;
+                if (kind == fldata::dealer::EquipOffer::Kind::Shield &&
+                    lowerAscii(nick) == lowerAscii(g_shipStockShieldNick)) {
+                    return;
+                }
+                for (const auto& e : g_equipOffers) {
+                    if (e.kind != kind || lowerAscii(e.nickname) != lowerAscii(nick)) continue;
+                    ss << "\n" << rowIndex << "|SELL " << e.nickname << "|" << label << " "
+                       << "sell price|" << fldata::dealer::equipSellValue(e.price)
+                       << "|1|SELL|" << actionCode;
+                    return;
+                }
+            };
+            emitSell(fldata::dealer::EquipOffer::Kind::Gun, g_playerState.gunNick, -2, 4,
+                     "MOUNTED GUN");
+            emitSell(fldata::dealer::EquipOffer::Kind::Shield, g_playerState.shieldNick, -3, 5,
+                     "MOUNTED SHIELD");
+        }
+        text = ss.str();
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeDealerAction(JNIEnv*, jclass, jint action,
+                                                             jint index) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    g_pendingDealerAction = action;
+    g_pendingDealerIndex = index;
 }
 
 extern "C" JNIEXPORT jint JNICALL

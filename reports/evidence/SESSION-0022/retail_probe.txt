@@ -1,0 +1,43 @@
+ships ok=1 n=31 err=
+  ge_fighter $7000 hull 1100 hold 20 shield shield01_mark01_lf
+  ge_fighter2 $17020 hull 1800 hold 30 shield shield01_mark02_lf
+  ge_fighter4 $70620 hull 3300 hold 45 shield shield01_mark04_lf
+  ge_fighter5 $257880 hull 6200 hold 60 shield shield01_mark06_hf
+  ge_fighter6 $558550 hull 9900 hold 70 shield shield01_mark07_hf
+  bw_fighter $17020 hull 1800 hold 35 shield shield01_mark02_lf
+  bw_elite $143110 hull 4900 hold 45 shield shield01_mark05_hf
+  bw_elite2 $558550 hull 10800 hold 70 shield shield01_mark07_hf
+  bw_freighter $62820 hull 3600 hold 275 shield shield01_mark04_fr
+  co_fighter $35060 hull 2400 hold 35 shield shield01_mark03_lf
+  co_elite $441550 hull 9200 hold 45 shield shield01_mark07_hf
+  co_elite2 $776380 hull 12600 hold 70 shield shield01_mark08_hf
+  li_fighter $7600 hull 1300 hold 25 shield shield01_mark01_lf
+  li_elite $12260 hull 1600 hold 30 shield shield01_mark02_hf
+  li_freighter $9170 hull 1600 hold 80 shield shield01_mark01_fr
+  br_fighter $25660 hull 2100 hold 30 shield shield01_mark03_lf
+  br_elite $35350 hull 2600 hold 35 shield shield01_mark03_hf
+  br_freighter $23010 hull 2200 hold 125 shield shield01_mark03_fr
+  ku_fighter $51920 hull 2800 hold 35 shield shield01_mark04_lf
+  ku_elite $71210 hull 3600 hold 40 shield shield01_mark04_hf
+  ku_freighter $62820 hull 3600 hold 175 shield shield01_mark04_fr
+  rh_fighter $141920 hull 4500 hold 45 shield shield01_mark05_lf
+  rh_elite $202880 hull 5800 hold 50 shield shield01_mark06_hf
+  rh_freighter $170940 hull 5800 hold 250 shield shield01_mark05_fr
+  pi_fighter $12120 hull 1900 hold 35 shield shield01_mark02_lf
+  pi_elite $71210 hull 3600 hold 40 shield shield01_mark04_hf
+  pi_freighter $20590 hull 2200 hold 90 shield shield01_mark02_fr
+  bh_fighter $17020 hull 1800 hold 35 shield shield01_mark02_lf
+  bh_elite $71210 hull 3600 hold 45 shield shield01_mark04_hf
+  bh_elite2 $351550 hull 7900 hold 70 shield shield01_mark07_hf
+  or_elite $1100 hull 4200 hold 70 shield order_shield
+eq ok=1 n=10 err=
+  co_gun01_mark01 kind=0 $450 gun=14.7
+  co_gun01_mark02 kind=0 $770 gun=18.4
+  co_gun02_mark01 kind=0 $770 gun=4.6
+  co_gun02_mark02 kind=0 $1650 gun=5.6
+  shield01_mark01_lf kind=1 $1000 gun=0
+  shield01_mark02_lf kind=1 $1720 gun=0
+  shield01_mark01_hf kind=1 $1080 gun=0
+  shield01_mark02_hf kind=1 $1860 gun=0
+  shield01_mark01_fr kind=1 $1270 gun=0
+  shield01_mark02_fr kind=1 $2190 gun=0
