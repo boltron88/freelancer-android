@@ -31,4 +31,5 @@ Status legend: **VERIFIED** / **IMPLEMENTED-UNVERIFIED** / **BLOCKED** / **NOT-S
 
 ## Files
 - Code/tests as listed above; evidence in `reports/evidence/SESSION-0024/`.
-- Git commit: pending this session; GitHub Actions result recorded in `memory/STATUS.md` after push.
+- Git commit: `73af3c3` (TASK-0024: nav maps with real names and NPC facing).
+- **VERIFIED** — GitHub Actions run `52460362991` on `73af3c3`: `host-tests` success (26s, CTest 16/16), `build` success (debug APK + artifact upload).
