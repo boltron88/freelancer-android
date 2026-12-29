@@ -85,4 +85,5 @@ mission hooks and NPC hooks are reused.
   from retail scripts.
 
 ## GitHub Actions
-- Pending push; run ID recorded after push if available.
+- Run `52503676638` on TASK-0025 commit `0b75ba0`: `host-tests` passed and `build` passed
+  (debug APK + artifact upload).
