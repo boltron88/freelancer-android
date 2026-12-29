@@ -17,6 +17,9 @@ public:
     static void setVolume(float volume);
     static void setMuted(bool muted);
     static void setListener(const fldata::audio::Vec3& pos, const fldata::audio::Vec3& right);
+    // Updates flight/docked scene music, space ambience, and engine loop.
+    static void updateScene(bool docked, const std::string& base,
+                            const std::string& systemNick, float throttle);
     static void play(const std::string& nickname, const fldata::audio::Vec3* pos = nullptr,
                      float gain = 1.0f);
     static void logStatus();

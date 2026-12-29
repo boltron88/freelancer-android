@@ -5,8 +5,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(fldata STATIC src/ini.cpp src/utf.cpp src/geometry.cpp src/material.cpp src/system.cpp src/vfs.cpp src/tradelane.cpp src/npc.cpp src/trade.cpp src/mission.cpp src/audio.cpp)
-target_include_directories(fldata PUBLIC include)
+add_library(fldata STATIC src/ini.cpp src/utf.cpp src/geometry.cpp src/material.cpp src/system.cpp src/vfs.cpp src/tradelane.cpp src/npc.cpp src/trade.cpp src/mission.cpp src/audio.cpp src/mp3_decoder.cpp)
+target_include_directories(fldata PUBLIC include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/minimp3)
 target_compile_features(fldata PUBLIC cxx_std_17)
 target_compile_options(fldata PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -68,6 +68,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_executable(audio_test tests/audio_test.cpp)
         target_link_libraries(audio_test PRIVATE fldata)
         target_compile_options(audio_test PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_definitions(audio_test PRIVATE FLDATA_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         add_test(NAME audio_test COMMAND audio_test)
     endif()
 

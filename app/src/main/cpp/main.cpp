@@ -2833,6 +2833,7 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
         if (base.empty()) base = r.systemObjects[dockSnap.dockedIndex].nickname;
     }
     bool changed = docked != prevDocked || (docked && dockSnap.dockedIndex != prevStationIdx);
+    AndroidAudio::updateScene(docked, base, systemNick, g_inputThrottle.load());
     std::lock_guard<std::mutex> lock(g_tradeMutex);
     g_playerState.system = systemNick;
     for (int a = 0; a < 3; ++a) g_playerState.pos[a] = pos[a];

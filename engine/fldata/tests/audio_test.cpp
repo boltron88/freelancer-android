@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -118,12 +120,17 @@ void testMalformed() {
     CHECK(decodeWav(junk, sizeof(junk), out, err) == WavFormatStatus::Invalid);
 
     auto good = pcm16Mono(22050, 2, 1000);
-    // compressed MPEG Layer III WAV (retail format 0x0055) is reported clearly
+    // Compressed MPEG Layer III WAV (retail format 0x0055) with garbage payload
+    // fails clearly instead of crashing.
     std::vector<std::uint8_t> data = {1, 2, 3, 4};
     auto mp3 = wav(0x0055, 1, 22050, 0, data);
-    // fix blockAlign/bits to something nonzero so tag check fires first
-    CHECK(decodeWav(mp3.data(), mp3.size(), out, err) == WavFormatStatus::UnsupportedCompressed);
-    CHECK(err.find("0x0055") != std::string::npos);
+    CHECK(decodeWav(mp3.data(), mp3.size(), out, err) == WavFormatStatus::Invalid);
+    CHECK(err.find("MPEG Layer III") != std::string::npos);
+    // Other compressed formats stay UnsupportedCompressed.
+    auto adpcm = wav(0x0002, 1, 22050, 4, data);
+    CHECK(decodeWav(adpcm.data(), adpcm.size(), out, err) ==
+          WavFormatStatus::UnsupportedCompressed);
+    CHECK(err.find("0x0002") != std::string::npos);
 
     // Truncated header
     CHECK(decodeWav(good.data(), 10, out, err) == WavFormatStatus::Invalid);
@@ -267,11 +274,124 @@ void testMixer() {
     CHECK(pool.stats().dropped == 2);
 }
 
+std::vector<std::uint8_t> readFixture() {
+    const std::string path = std::string(FLDATA_TEST_FIXTURE_DIR) + "/sine440_0.5s_mp3.wav";
+    std::ifstream in(path, std::ios::binary);
+    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(in),
+                                     std::istreambuf_iterator<char>());
+}
+
+void testMp3Decode() {
+    auto bytes = readFixture();
+    CHECK(bytes.size() > 1000);
+    if (bytes.empty()) return;
+    Clip out;
+    std::string err;
+    CHECK(decodeWav(bytes.data(), bytes.size(), out, err) == WavFormatStatus::Ok);
+    CHECK(out.formatTag == 0x0055);
+    CHECK(out.channels == 2 && out.sampleRate == 22050);
+    CHECK(out.samples.size() > 9000 * 2 && out.samples.size() < 13000 * 2);
+    float peak = 0.0f;
+    for (float s : out.samples) peak = std::max(peak, std::fabs(s));
+    CHECK(peak > 0.1f && peak <= 1.0f);
+
+    Mp3WavInfo info;
+    CHECK(probeMp3Wav(bytes.data(), bytes.size(), info, err) == WavFormatStatus::Ok);
+    CHECK(info.sampleRate == 22050 && info.channels == 2 && info.dataSize > 1000);
+    // Truncated WAV container and garbage frame payload reject cleanly.
+    CHECK(probeMp3Wav(bytes.data(), 32, info, err) != WavFormatStatus::Ok);
+    auto garbage = wav(0x0055, 2, 22050, 0, {0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4});
+    CHECK(!Mp3WavStream().open(garbage.data(), garbage.size(), err));
+
+    // Streaming decode at 48 kHz stereo, arbitrary chunk size, then rewind.
+    Mp3WavStream stream;
+    CHECK(stream.open(bytes.data(), bytes.size(), err));
+    std::vector<float> chunk;
+    std::size_t frames = 0;
+    while (true) {
+        const std::size_t got = stream.decode(chunk, 512);
+        if (got == 0) break;
+        CHECK(got <= 512);
+        frames += got;
+        if (frames > 60000) break;
+    }
+    CHECK(frames > 18000 && frames < 30000);
+    CHECK(stream.done());
+    CHECK(stream.errorCount() == 0);
+    CHECK(stream.info().sampleRate == 22050 && stream.info().channels == 2);
+    stream.rewind();
+    CHECK(!stream.done());
+    const std::size_t first = stream.decode(chunk, 512);
+    CHECK(first == 512);
+    float streamPeak = 0.0f;
+    for (int i = 0; i < 12; ++i) {
+        if (i > 0) stream.decode(chunk, 512);
+        for (float s : chunk) streamPeak = std::max(streamPeak, std::fabs(s));
+    }
+    CHECK(streamPeak > 0.05f);
+}
+
+void testLoopsAndStreams() {
+    auto bytes = readFixture();
+    std::string err;
+    Mixer m;
+    CHECK(m.loadClip("tone", bytes.data(), bytes.size(), err));
+    m.setMasterVolume(1.0f);
+    std::vector<float> buf(2 * 4096);
+
+    CHECK(m.playLoop("engine", "tone", 1.0f, 1.0f, 0.0f));
+    CHECK(m.stats().activeLoops == 1);
+    m.render(buf.data(), 4096);
+    float peak = 0.0f;
+    for (float s : buf) peak = std::max(peak, std::fabs(s));
+    CHECK(peak > 0.05f);
+    // Pitch and gain updates apply; stop removes the loop.
+    m.setLoopParams("engine", 0.25f, 1.5f);
+    m.render(buf.data(), 4096);
+    float quietPeak = 0.0f;
+    for (float s : buf) quietPeak = std::max(quietPeak, std::fabs(s));
+    CHECK(quietPeak > 0.01f && quietPeak < peak);
+    m.stopLoop("engine");
+    CHECK(m.stats().activeLoops == 0);
+    CHECK(!m.playLoop("engine", "missing", 1.0f, 1.0f, 0.0f));
+
+    // Streaming rings: pause freezes consumption, mute drains silently.
+    std::vector<float> stereo(2 * 1000);
+    for (std::size_t i = 0; i < 1000; ++i) {
+        stereo[i * 2] = 0.5f;
+        stereo[i * 2 + 1] = -0.5f;
+    }
+    CHECK(m.pushStream(StreamBus::Music, stereo.data(), 1000) == 1000);
+    CHECK(m.stats().musicQueuedFrames == 1000);
+    m.setPaused(true);
+    m.render(buf.data(), 256);
+    CHECK(m.stats().musicQueuedFrames == 1000);
+    m.setPaused(false);
+    m.setStreamGain(StreamBus::Music, 1.0f);
+    m.render(buf.data(), 256);
+    CHECK(m.stats().musicQueuedFrames == 744);
+    CHECK(std::fabs(buf[0]) > 0.1f && std::fabs(buf[1]) > 0.1f);
+    m.setMuted(true);
+    m.render(buf.data(), 256);
+    float mutedPeak = 0.0f;
+    for (std::size_t i = 0; i < 256 * 2; ++i) {
+        mutedPeak = std::max(mutedPeak, std::fabs(buf[i]));
+    }
+    CHECK(mutedPeak == 0.0f);
+    CHECK(m.stats().musicQueuedFrames == 488);
+    m.setMuted(false);
+    m.clearStream(StreamBus::Music);
+    CHECK(m.stats().musicQueuedFrames == 0);
+    m.clear();
+}
+
 }  // namespace
 
 int main() {
     testDecode();
     testMalformed();
+    testMp3Decode();
+    testLoopsAndStreams();
     testSoundConfig();
     testMixer();
     if (failures) {

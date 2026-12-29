@@ -1,0 +1,1 @@
+12-29 14:09:57.654 18403 18850 I FLAUDIO : audio: status stream=1 state=4 volume=0.80 muted=0 clips=11 active=0 loops=1 playedEvents=0 missingEvents=0 dropped=0 peak=0.103 music=music_li_space musicQueued=95616 musicFrames=573440 musicErrors=0 ambience=zone_field_debris ambienceQueued=95616 ambienceFrames=573440 ambienceErrors=0 engineGain=0.05 enginePitch=0.75 scene=0:Li01:

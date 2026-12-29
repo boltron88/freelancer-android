@@ -1,0 +1,24 @@
+--------- beginning of main
+12-29 14:08:04.107 15687 15711 I FLAUDIO : audio: parsed DATA/AUDIO/interface_sounds.ini entries=60
+12-29 14:08:04.109 15687 15711 I FLAUDIO : audio: parsed DATA/AUDIO/engine_sounds.ini entries=124
+12-29 14:08:04.111 15687 15711 I FLAUDIO : audio: parsed DATA/AUDIO/sounds.ini entries=206
+12-29 14:08:04.113 15687 15711 I FLAUDIO : audio: parsed DATA/AUDIO/music.ini entries=188
+12-29 14:08:04.114 15687 15711 I FLAUDIO : audio: parsed DATA/AUDIO/ambience_sounds.ini entries=23
+12-29 14:08:04.116 15687 15711 I FLAUDIO : audio: parsed DATA/AUDIO/gf_sounds.ini entries=254
+12-29 14:08:04.123 15687 15711 I FLAUDIO : audio: clip fire_laser1 loaded DATA/audio/sounds/weapons/fire_laser1.wav (48000 Hz, 2 ch, 32 bit, 55722 samples)
+12-29 14:08:04.124 15687 15711 I FLAUDIO : audio: clip fire_laser2 loaded DATA/audio/sounds/weapons/fire_laser2.wav (48000 Hz, 2 ch, 32 bit, 39566 samples)
+12-29 14:08:04.134 15687 15711 I FLAUDIO : audio: clip ui_gain_level loaded DATA/audio/sounds/ui/ui_gain_level.wav (48000 Hz, 2 ch, 32 bit, 233498 samples)
+12-29 14:08:04.136 15687 15711 I FLAUDIO : audio: clip ui_use_shield_battery_success loaded DATA/audio/sounds/ui/ui_open_tcd.wav (48000 Hz, 2 ch, 32 bit, 47072 samples)
+12-29 14:08:04.138 15687 15711 I FLAUDIO : audio: clip ui_use_nanobots_success loaded DATA/audio/sounds/ui/ui_dump_tcd.wav (48000 Hz, 2 ch, 32 bit, 32822 samples)
+12-29 14:08:04.139 15687 15711 I FLAUDIO : audio: clip ui_effects_test loaded DATA/audio/sounds/weapons/fire_pulse1.wav (48000 Hz, 2 ch, 32 bit, 18184 samples)
+12-29 14:08:04.142 15687 15711 I FLAUDIO : audio: clip tl_ring_whoosh loaded DATA/audio/sounds/solar/tl_ring_whoosh.wav (48000 Hz, 2 ch, 32 bit, 47646 samples)
+12-29 14:08:04.142 15687 15711 I FLAUDIO : audio: clip ui_click loaded DATA/AUDIO/2pop01.wav (48000 Hz, 2 ch, 32 bit, 8842 samples)
+12-29 14:08:04.143 15687 15711 I FLAUDIO : audio: clip hud_button_select loaded DATA/audio/sounds/ui/map_submenu_popup.wav (48000 Hz, 2 ch, 32 bit, 15046 samples)
+12-29 14:08:04.144 15687 15711 I FLAUDIO : audio: clip engine_playership loaded DATA/audio/null.wav (48000 Hz, 2 ch, 32 bit, 9600 samples)
+12-29 14:08:04.144 15687 15711 I FLAUDIO : audio: config entries=390 music=188 ambience=277 preloaded=8 clips=10
+12-29 14:08:04.229 15687 15711 I FLAUDIO : audio: AAudio stream open rate=48000 channels=2 format=2 state=2
+12-29 14:08:04.302 15687 15711 I FLAUDIO : audio: AAudio stream started state=3
+12-29 14:08:04.307 15687 15711 I FLAUDIO : audio: scene docked system=Li01 base=Li01_08_base music=music_bar_generic03 ambience=
+12-29 14:08:04.307 15687 15711 I FLAUDIO : audio: music switch (hard cut)  -> music_bar_generic03
+12-29 14:08:04.336 15687 15711 I FLAUDIO : audio: music track=music_bar_generic03 file=DATA/audio/music/music_bar_generic03.wav bytes=557013 srcRate=22050 channels=2 queuedGain=0.18 plugin=minimp3
+12-29 14:08:14.302 15687 15711 I FLAUDIO : audio: status stream=1 state=4 volume=0.80 muted=0 clips=10 active=0 loops=0 playedEvents=1 missingEvents=0 dropped=0 peak=0.022 music=music_bar_generic03 musicQueued=96000 musicFrames=577536 musicErrors=0 ambience=- ambienceQueued=0 ambienceFrames=0 ambienceErrors=0 engineGain=0.00 enginePitch=1.00 scene=1:Li01:Li01_08_base

@@ -140,9 +140,15 @@ commodities, factions, missions) with verified/total per category.
       - [~] TASK-0020 native AAudio PCM SFX complete and verified on device
         (weapon fire/NPC positional fire, dock/undock, mission complete, UI
         click; mute/volume persisted in save v3; lifecycle pause/resume).
-        Compressed MP3-in-WAV music/engine/ambience/dialogue, 3D rolloff and
-        audio focus ducking are NOT-STARTED; video/particles/lighting/HUD
-        fidelity NOT-STARTED.
+      - [~] TASK-0021 MP3-in-WAV music/ambience/engine decode and playback
+        complete and verified on device (minimp3 CC0, flight music
+        `music_li_space`, space ambience `zone_field_debris`, engine loop
+        `engine_li_fighter_loop` with throttle pitch/gain, Manhattan docked
+        `music_bar_generic03`; 1,620/1,620 retail MP3 WAV probes OK; host
+        CTest 14/14). Dialogue/comms MP3, base room ambience, other-system
+        device runs, 3D rolloff and audio focus ducking are NOT-STARTED or
+        IMPLEMENTED-UNVERIFIED; video/particles/lighting/HUD fidelity
+        NOT-STARTED.
 
 ## Multiplayer (required, T4)
 - [ ] Server browser, direct connect, persistent characters, chat,

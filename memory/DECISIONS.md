@@ -112,3 +112,26 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
   Unknown versions / corrupted checksums remain rejected.
 - Out of scope kept NOT-STARTED: campaign story missions, reputation and
   faction effects, bar NPCs/rumours, multiplayer missions, other bases.
+
+## TASK-0021 — MP3-in-WAV audio (2026-12-29)
+- Decoder: `lieff/minimp3` commit `928adbca79502dbeb4cd6dc8194c31c36228e221`
+  (CC0 1.0), unmodified `third_party/minimp3/minimp3.h`; licence recorded in
+  `THIRD_PARTY.md` before vendoring. Header compiled with
+  `MINIMP3_IMPLEMENTATION` + `MINIMP3_ONLY_MP3` inside `fldata`.
+- Retail compressed audio is RIFF/WAVE `fmt ` tag `0x0055` (MP3 payload).
+  `fldata::audio` handles it through `Mp3WavStream`: streamed 1,152-frame
+  row decode + linear resample to 48 kHz stereo float32, fed into a bounded
+  96,000-frame (0.73 MiB) stereo ring per music/ambience bus; short SFX/engine
+  loops preload as decoded PCM clips.
+- `AndroidAudio` resolves everything from read-only retail configs via
+  `Vfs`/`IniDocument`: flight music from system INI `[Music] space` +
+  zone `music` from `ambience_sounds.ini`/`gf_sounds.ini` (`music.ini` for
+  tracks); docked base music from base INI `start_room` -> room INI
+  `[Room_Sound] music`; if the start room defines no music, fall back to the
+  first base room that does (Manhattan `Deck` has none, `Bar` ->
+  `music_bar_generic03`; `Li01_01_base` `Cityscape` -> `music_manhattan`).
+- Engine loop uses `engine_li_fighter_loop` with throttle-mapped gain
+  (0.05..0.20) and playback pitch (0.75..1.40); docked stops it. Scene
+  track changes are hard cuts.
+- Out of scope / NOT-STARTED: dialogue/comms playback, base room ambience,
+  3D rolloff, audio focus ducking, other-system device verification.

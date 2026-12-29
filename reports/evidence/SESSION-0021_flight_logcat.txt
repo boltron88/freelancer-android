@@ -1,0 +1,31 @@
+--------- beginning of main
+12-29 14:05:33.696 13101 13152 I FLAUDIO : audio: parsed DATA/AUDIO/interface_sounds.ini entries=60
+12-29 14:05:33.697 13101 13152 I FLAUDIO : audio: parsed DATA/AUDIO/engine_sounds.ini entries=124
+12-29 14:05:33.700 13101 13152 I FLAUDIO : audio: parsed DATA/AUDIO/sounds.ini entries=206
+12-29 14:05:33.702 13101 13152 I FLAUDIO : audio: parsed DATA/AUDIO/music.ini entries=188
+12-29 14:05:33.702 13101 13152 I FLAUDIO : audio: parsed DATA/AUDIO/ambience_sounds.ini entries=23
+12-29 14:05:33.704 13101 13152 I FLAUDIO : audio: parsed DATA/AUDIO/gf_sounds.ini entries=254
+12-29 14:05:33.707 13101 13152 I FLAUDIO : audio: clip fire_laser1 loaded DATA/audio/sounds/weapons/fire_laser1.wav (48000 Hz, 2 ch, 32 bit, 55722 samples)
+12-29 14:05:33.708 13101 13152 I FLAUDIO : audio: clip fire_laser2 loaded DATA/audio/sounds/weapons/fire_laser2.wav (48000 Hz, 2 ch, 32 bit, 39566 samples)
+12-29 14:05:33.717 13101 13152 I FLAUDIO : audio: clip ui_gain_level loaded DATA/audio/sounds/ui/ui_gain_level.wav (48000 Hz, 2 ch, 32 bit, 233498 samples)
+12-29 14:05:33.719 13101 13152 I FLAUDIO : audio: clip ui_use_shield_battery_success loaded DATA/audio/sounds/ui/ui_open_tcd.wav (48000 Hz, 2 ch, 32 bit, 47072 samples)
+12-29 14:05:33.720 13101 13152 I FLAUDIO : audio: clip ui_use_nanobots_success loaded DATA/audio/sounds/ui/ui_dump_tcd.wav (48000 Hz, 2 ch, 32 bit, 32822 samples)
+12-29 14:05:33.721 13101 13152 I FLAUDIO : audio: clip ui_effects_test loaded DATA/audio/sounds/weapons/fire_pulse1.wav (48000 Hz, 2 ch, 32 bit, 18184 samples)
+12-29 14:05:33.723 13101 13152 I FLAUDIO : audio: clip tl_ring_whoosh loaded DATA/audio/sounds/solar/tl_ring_whoosh.wav (48000 Hz, 2 ch, 32 bit, 47646 samples)
+12-29 14:05:33.723 13101 13152 I FLAUDIO : audio: clip ui_click loaded DATA/AUDIO/2pop01.wav (48000 Hz, 2 ch, 32 bit, 8842 samples)
+12-29 14:05:33.724 13101 13152 I FLAUDIO : audio: clip hud_button_select loaded DATA/audio/sounds/ui/map_submenu_popup.wav (48000 Hz, 2 ch, 32 bit, 15046 samples)
+12-29 14:05:33.724 13101 13152 I FLAUDIO : audio: clip engine_playership loaded DATA/audio/null.wav (48000 Hz, 2 ch, 32 bit, 9600 samples)
+12-29 14:05:33.724 13101 13152 I FLAUDIO : audio: config entries=390 music=188 ambience=277 preloaded=8 clips=10
+12-29 14:05:33.819 13101 13152 I FLAUDIO : audio: AAudio stream open rate=48000 channels=2 format=2 state=2
+12-29 14:05:33.891 13101 13152 I FLAUDIO : audio: AAudio stream started state=3
+12-29 14:05:33.918 13101 13152 I FLAUDIO : audio: scene flight system=Li01 base= music=music_li_space ambience=zone_field_debris
+12-29 14:05:33.918 13101 13152 I FLAUDIO : audio: music switch (hard cut)  -> music_li_space
+12-29 14:05:33.960 13101 13152 I FLAUDIO : audio: music track=music_li_space file=DATA/audio/music/music_li_space.wav bytes=1188392 srcRate=22050 channels=2 queuedGain=0.50 plugin=minimp3
+12-29 14:05:33.960 13101 13152 I FLAUDIO : audio: ambience switch (hard cut)  -> zone_field_debris
+12-29 14:05:33.984 13101 13152 I FLAUDIO : audio: ambience track=zone_field_debris file=DATA/audio/sounds/ambiences/zone_field_debris.wav bytes=790025 srcRate=22050 channels=2 queuedGain=0.71 plugin=minimp3
+12-29 14:05:34.015 13101 13152 I FLAUDIO : audio: clip engine_li_fighter_loop loaded DATA/audio/sounds/engines/engine_li_fighter_loop.wav (48000 Hz, 2 ch, 32 bit, 486504 samples)
+12-29 14:05:43.896 13101 13152 I FLAUDIO : audio: status stream=1 state=4 volume=0.80 muted=0 clips=11 active=0 loops=1 playedEvents=0 missingEvents=0 dropped=0 peak=0.178 music=music_li_space musicQueued=95616 musicFrames=573440 musicErrors=0 ambience=zone_field_debris ambienceQueued=95808 ambienceFrames=573440 ambienceErrors=0 engineGain=0.05 enginePitch=0.75 scene=0:Li01:
+12-29 14:05:53.899 13101 13152 I FLAUDIO : audio: status stream=1 state=4 volume=0.80 muted=0 clips=11 active=0 loops=1 playedEvents=0 missingEvents=0 dropped=0 peak=0.153 music=music_li_space musicQueued=95616 musicFrames=1052672 musicErrors=0 ambience=zone_field_debris ambienceQueued=95520 ambienceFrames=1052672 ambienceErrors=0 engineGain=0.12 enginePitch=1.08 scene=0:Li01:
+12-29 14:06:03.902 13101 13152 I FLAUDIO : audio: status stream=1 state=4 volume=0.80 muted=0 clips=11 active=0 loops=1 playedEvents=0 missingEvents=0 dropped=0 peak=0.135 music=music_li_space musicQueued=95808 musicFrames=1531904 musicErrors=0 ambience=zone_field_debris ambienceQueued=95808 ambienceFrames=1531904 ambienceErrors=0 engineGain=0.05 enginePitch=0.75 scene=0:Li01:
+12-29 14:06:13.905 13101 13152 I FLAUDIO : audio: status stream=1 state=4 volume=0.80 muted=0 clips=11 active=0 loops=1 playedEvents=0 missingEvents=0 dropped=0 peak=0.198 music=music_li_space musicQueued=95904 musicFrames=2015232 musicErrors=0 ambience=zone_field_debris ambienceQueued=95808 ambienceFrames=2015232 ambienceErrors=0 engineGain=0.05 enginePitch=0.75 scene=0:Li01:
+12-29 14:06:23.911 13101 13152 I FLAUDIO : audio: status stream=1 state=4 volume=0.80 muted=0 clips=11 active=0 loops=1 playedEvents=0 missingEvents=0 dropped=0 peak=0.201 music=music_li_space musicQueued=96000 musicFrames=2494464 musicErrors=0 ambience=zone_field_debris ambienceQueued=95520 ambienceFrames=2494464 ambienceErrors=0 engineGain=0.20 enginePitch=1.40 scene=0:Li01:

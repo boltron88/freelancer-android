@@ -1,6 +1,7 @@
 #include "fldata/audio.h"
 
 #include "fldata/ini.h"
+#include "mp3_internal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -93,11 +94,26 @@ WavFormatStatus decodeWav(const std::uint8_t* data, std::size_t size, Clip& out,
         error = "WAV: missing fmt chunk";
         return WavFormatStatus::Invalid;
     }
+    if (formatTag == 0x0055) {
+        if (!haveData || dataSize == 0) {
+            error = "WAV: missing or empty MPEG Layer III data chunk";
+            return WavFormatStatus::Invalid;
+        }
+        std::vector<float> pcm;
+        int decodedRate = 0;
+        int decodedChannels = 0;
+        if (!decodeMp3WavPcm(data, size, pcm, decodedRate, decodedChannels, error)) {
+            return WavFormatStatus::Invalid;
+        }
+        out.samples = std::move(pcm);
+        out.sampleRate = decodedRate;
+        out.channels = decodedChannels;
+        out.bitsPerSample = bits;
+        out.formatTag = formatTag;
+        return WavFormatStatus::Ok;
+    }
     if (formatTag != 1) {
         error = "WAV: unsupported format " + formatHex(static_cast<std::uint16_t>(formatTag));
-        if (formatTag == 0x0055) {
-            error += " (MPEG Layer III)";
-        }
         return WavFormatStatus::UnsupportedCompressed;
     }
     if (channels < 1 || channels > 2) {
@@ -277,6 +293,8 @@ void Mixer::clear() {
     clips_.clear();
     clipIndex_.clear();
     voices_.clear();
+    loops_.clear();
+    for (auto& ring : streams_) ring = StreamRing{};
     played_ = 0;
     dropped_ = 0;
     peakSample_ = 0.0f;
@@ -335,6 +353,117 @@ void Mixer::setListener(const Vec3& pos, const Vec3& right) {
     listenerRight_ = right;
 }
 
+bool Mixer::playLoop(std::string_view name, std::string_view clip, float gain, float pitch,
+                     float attenuationDb) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = clipIndex_.find(std::string(clip));
+    if (it == clipIndex_.end()) return false;
+    const float g = gain * std::pow(10.0f, attenuationDb / 20.0f);
+    const float p = std::max(0.25f, std::min(4.0f, pitch));
+    for (auto& loop : loops_) {
+        if (!loop.active || loop.name != name) continue;
+        if (loop.clipIndex != it->second) {
+            loop.clipIndex = it->second;
+            loop.cursor = 0.0;
+        }
+        loop.gain = g;
+        loop.pitch = p;
+        return true;
+    }
+    for (auto& loop : loops_) {
+        if (loop.active) continue;
+        loop.name = std::string(name);
+        loop.clipIndex = it->second;
+        loop.cursor = 0.0;
+        loop.gain = g;
+        loop.pitch = p;
+        loop.active = true;
+        return true;
+    }
+    if (loops_.size() < static_cast<std::size_t>(kMaxLoops)) {
+        LoopVoice loop;
+        loop.name = std::string(name);
+        loop.clipIndex = it->second;
+        loop.gain = g;
+        loop.pitch = p;
+        loop.active = true;
+        loops_.push_back(std::move(loop));
+        return true;
+    }
+    return false;
+}
+
+void Mixer::setLoopParams(std::string_view name, float gain, float pitch) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& loop : loops_) {
+        if (!loop.active || loop.name != name) continue;
+        loop.gain = gain;
+        loop.pitch = std::max(0.25f, std::min(4.0f, pitch));
+    }
+}
+
+void Mixer::stopLoop(std::string_view name) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& loop : loops_) {
+        if (loop.active && loop.name == name) loop.active = false;
+    }
+}
+
+bool Mixer::validBus(StreamBus bus, std::size_t& index) {
+    const int value = static_cast<int>(bus);
+    if (value < 0 || value >= 2) return false;
+    index = static_cast<std::size_t>(value);
+    return true;
+}
+
+std::size_t Mixer::pushStream(StreamBus bus, const float* stereoFrames, std::size_t frames) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::size_t index = 0;
+    if (!validBus(bus, index) || !stereoFrames || frames == 0) return 0;
+    StreamRing& ring = streams_[index];
+    if (ring.data.empty()) {
+        ring.capacityFrames = kStreamCapacityFrames;
+        ring.data.assign(ring.capacityFrames * kChannels, 0.0f);
+    }
+    const std::size_t freeFrames = ring.capacityFrames - ring.bufferedFrames;
+    const std::size_t take = std::min(frames, freeFrames);
+    if (take == 0) return 0;
+    const std::size_t first = std::min(take, ring.capacityFrames - ring.writeFrame);
+    std::memcpy(ring.data.data() + ring.writeFrame * kChannels, stereoFrames,
+                first * kChannels * sizeof(float));
+    if (take > first) {
+        std::memcpy(ring.data.data(), stereoFrames + first * kChannels,
+                    (take - first) * kChannels * sizeof(float));
+    }
+    ring.writeFrame = (ring.writeFrame + take) % ring.capacityFrames;
+    ring.bufferedFrames += take;
+    return take;
+}
+
+void Mixer::clearStream(StreamBus bus) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::size_t index = 0;
+    if (!validBus(bus, index)) return;
+    StreamRing& ring = streams_[index];
+    ring.readFrame = 0;
+    ring.writeFrame = 0;
+    ring.bufferedFrames = 0;
+}
+
+void Mixer::setStreamGain(StreamBus bus, float gain) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::size_t index = 0;
+    if (!validBus(bus, index)) return;
+    streams_[index].gain = std::max(0.0f, std::min(4.0f, gain));
+}
+
+std::size_t Mixer::streamQueuedFrames(StreamBus bus) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::size_t index = 0;
+    if (!validBus(bus, index)) return 0;
+    return streams_[index].bufferedFrames;
+}
+
 void Mixer::setMasterVolume(float volume) {
     std::lock_guard<std::mutex> lock(mutex_);
     masterVolume_ = std::max(0.0f, std::min(1.0f, volume));
@@ -368,36 +497,91 @@ bool Mixer::paused() const {
 void Mixer::render(float* out, int frames) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!out || frames <= 0) return;
-    std::fill(out, out + static_cast<std::size_t>(frames) * kChannels, 0.0f);
-    if (paused_ || muted_) {
-        for (auto& voice : voices_) {
-            if (!voice.active) continue;
-            const Clip& clip = *clips_[voice.clipIndex];
-            const std::size_t clipFrames = clip.samples.size() / kChannels;
-            voice.cursor += static_cast<std::size_t>(frames);
-            if (voice.cursor >= clipFrames) voice.active = false;
-        }
-        peakSample_ = 0.0f;
-        return;
-    }
-    float peak = 0.0f;
+    const std::size_t frameCount = static_cast<std::size_t>(frames);
+    const std::size_t totalValues = frameCount * kChannels;
+    std::fill(out, out + totalValues, 0.0f);
+
     for (auto& voice : voices_) {
         if (!voice.active) continue;
         const Clip& clip = *clips_[voice.clipIndex];
         const std::size_t clipFrames = clip.samples.size() / kChannels;
+        if (paused_ || muted_) {
+            voice.cursor += frameCount;
+            if (voice.cursor >= clipFrames) voice.active = false;
+            continue;
+        }
         for (int i = 0; i < frames; ++i) {
             if (voice.cursor >= clipFrames) {
                 voice.active = false;
                 break;
             }
-            const float l = clip.samples[voice.cursor * 2];
-            const float r = clip.samples[voice.cursor * 2 + 1];
-            out[i * 2] += l * voice.leftGain * masterVolume_;
-            out[i * 2 + 1] += r * voice.rightGain * masterVolume_;
+            out[i * 2] += clip.samples[voice.cursor * 2] * voice.leftGain * masterVolume_;
+            out[i * 2 + 1] += clip.samples[voice.cursor * 2 + 1] * voice.rightGain * masterVolume_;
             ++voice.cursor;
         }
     }
-    for (int i = 0; i < frames * kChannels; ++i) {
+    if (paused_) {
+        peakSample_ = 0.0f;
+        return;
+    }
+    const bool silent = muted_;
+
+    for (auto& loop : loops_) {
+        if (!loop.active) continue;
+        const Clip& clip = *clips_[loop.clipIndex];
+        const std::size_t clipFrames = clip.samples.size() / kChannels;
+        if (clipFrames == 0) {
+            loop.active = false;
+            continue;
+        }
+        const float gain = loop.gain * masterVolume_;
+        for (int i = 0; i < frames; ++i) {
+            if (loop.cursor >= static_cast<double>(clipFrames)) {
+                loop.cursor = std::fmod(loop.cursor, static_cast<double>(clipFrames));
+            }
+            const std::size_t i0 = static_cast<std::size_t>(loop.cursor);
+            const std::size_t i1 = (i0 + 1) % clipFrames;
+            const float frac =
+                static_cast<float>(loop.cursor - static_cast<double>(i0));
+            const float l0 = clip.samples[i0 * 2];
+            const float r0 = clip.samples[i0 * 2 + 1];
+            const float l1 = clip.samples[i1 * 2];
+            const float r1 = clip.samples[i1 * 2 + 1];
+            if (!silent) {
+                out[i * 2] += (l0 + (l1 - l0) * frac) * gain;
+                out[i * 2 + 1] += (r0 + (r1 - r0) * frac) * gain;
+            }
+            loop.cursor += loop.pitch;
+        }
+    }
+
+    for (auto& ring : streams_) {
+        if (ring.bufferedFrames == 0 || ring.data.empty()) continue;
+        const std::size_t available = std::min(frameCount, ring.bufferedFrames);
+        if (!silent) {
+            const float gain = ring.gain * masterVolume_;
+            std::size_t read = ring.readFrame;
+            std::size_t outFrame = 0;
+            std::size_t remaining = available;
+            while (remaining > 0) {
+                const std::size_t chunk = std::min(remaining, ring.capacityFrames - read);
+                for (std::size_t i = 0; i < chunk; ++i) {
+                    const std::size_t dst = (outFrame + i) * kChannels;
+                    const std::size_t src = (read + i) * kChannels;
+                    out[dst] += ring.data[src] * gain;
+                    out[dst + 1] += ring.data[src + 1] * gain;
+                }
+                read = (read + chunk) % ring.capacityFrames;
+                outFrame += chunk;
+                remaining -= chunk;
+            }
+        }
+        ring.readFrame = (ring.readFrame + available) % ring.capacityFrames;
+        ring.bufferedFrames -= available;
+    }
+
+    float peak = 0.0f;
+    for (std::size_t i = 0; i < totalValues; ++i) {
         out[i] = std::max(-1.0f, std::min(1.0f, out[i]));
         peak = std::max(peak, std::fabs(out[i]));
     }
@@ -410,9 +594,14 @@ MixerStats Mixer::stats() const {
     for (const auto& voice : voices_) {
         if (voice.active) ++stats.activeVoices;
     }
+    for (const auto& loop : loops_) {
+        if (loop.active) ++stats.activeLoops;
+    }
     stats.played = played_;
     stats.dropped = dropped_;
     stats.peakSample = peakSample_;
+    if (!streams_[0].data.empty()) stats.musicQueuedFrames = streams_[0].bufferedFrames;
+    if (!streams_[1].data.empty()) stats.ambienceQueuedFrames = streams_[1].bufferedFrames;
     return stats;
 }
 
