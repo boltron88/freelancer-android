@@ -178,4 +178,6 @@ not implemented.
   bar/interior rooms.
 
 ## GitHub Actions
-- Pending first push; recorded after CI run in follow-up commit.
+- **VERIFIED** — Run `52441401765` on commit `a43ed4d`: `host-tests`
+  passed in 23s (CMake configure/build/CTest 15/15), `build` passed in
+  1m43s (debug APK + artifact upload). Overall conclusion `success`.
