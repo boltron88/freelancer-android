@@ -124,9 +124,13 @@ commodities, factions, missions) with verified/total per category.
       zone/encounter/formation/tables parse across 52/53 systems, spawner
       density/repop/despawn/formation/hostile+trader+patrol routes with
       16-NPC cap, rep panel with real names/bars, on-device NPC-kill delta
-      and Outcast hostility; see `reports/SESSION-0026.md`; bar NPCs,
-      exact retail mission/vignette rep curves, per-ship faction overrides
-      and police contraband scans NOT-STARTED/IMPLEMENTED-UNVERIFIED)
+      and Outcast hostility; see `reports/SESSION-0026.md`; TASK-0027 bar NPCs
+      VERIFIED at Newark: `fldata::bar` parses mbases rooms/NPCs/rumour ids/bribes,
+      deterministic per-base/visit rumour selection, runtime name/rumour/bribe
+      resolution, device bar panel + rumour + BRIBE button (rep/credits updated);
+      see `reports/SESSION-0027.md`; exact retail mission/vignette rep curves,
+      per-ship faction overrides and police contraband scans
+      NOT-STARTED/IMPLEMENTED-UNVERIFIED)
 
 ## Bases & economy (T2)
 - [ ] Bar/ship/equipment/commodity rooms, NPC dialogue, job board,
@@ -141,9 +145,11 @@ commodities, factions, missions) with verified/total per category.
       v1 migration; TASK-0025 faction/reputation effects VERIFIED for
       mission success/abort/failure events, NPC kill events wired, bar
       bribe button and rep-based pricing, save v5; see
-      `reports/SESSION-0025.md`; other-system boards, random vignette
-      mission types, bar NPCs/rumours and campaign story missions
-      NOT-STARTED; TASK-0022 ship dealer + equipment dealer
+      `reports/SESSION-0025.md`; TASK-0027 bar NPCs + real rumours + NPC
+      bribe offers VERIFIED at Newark (Li01_08_base) and data-driven parser;
+      see `reports/SESSION-0027.md`; other-system boards, random vignette
+      mission types, other-base bar NPCs verification and campaign story
+      missions NOT-STARTED/IMPLEMENTED-UNVERIFIED; TASK-0022 ship dealer + equipment dealer
       VERIFIED at docked Manhattan (`Li01_08_base`, ship offers fallback
       to `Li01_01_base`): data-driven ship packages/hull/hold/price,
       50% hull-price trade-in, loadout reset + render-thread CMP reload,

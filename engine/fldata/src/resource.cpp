@@ -266,6 +266,77 @@ bool NameResolver::hasInfocard(int idsInfo) const {
     return infocards.find(idsInfo) != infocards.end();
 }
 
+std::string NameResolver::resolveInfocard(int idsInfo, const std::string& fallback) const {
+    auto it = infocardText.find(idsInfo);
+    if (it != infocardText.end() && !it->second.empty()) return it->second;
+    return fallback;
+}
+
+
+std::string plainTextFromHtml(const std::string& html) {
+    std::string text;
+    text.reserve(html.size());
+    bool inTag = false;
+    for (size_t i = 0; i < html.size(); ++i) {
+        char c = html[i];
+        if (!inTag) {
+            if (c == '<') { inTag = true; text.push_back(' '); continue; }
+            if (c == '&') {
+                size_t semi = html.find(';', i + 1);
+                if (semi != std::string::npos && semi - i <= 10) {
+                    std::string ent = html.substr(i + 1, semi - i - 1);
+                    if (ent == "amp") text.push_back('&');
+                    else if (ent == "lt") text.push_back('<');
+                    else if (ent == "gt") text.push_back('>');
+                    else if (ent == "quot") text.push_back('"');
+                    else if (ent == "apos") text.push_back('\'');
+                    else if (ent == "nbsp") text.push_back(' ');
+                    else text.append(html, i, semi - i + 1);
+                    i = semi;
+                    continue;
+                }
+            }
+            if (c == '\r' || c == '\n' || c == '\t') { text.push_back(' '); continue; }
+            if (c == '\0') continue;
+            text.push_back(c);
+        } else if (c == '>') {
+            inTag = false;
+            text.push_back(' ');
+        }
+    }
+    std::string out;
+    bool space = true;
+    for (unsigned char c : text) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            if (!space) { out.push_back(' '); space = true; }
+            continue;
+        }
+        if (c < 0x20) continue;
+        out.push_back(static_cast<char>(c));
+        space = false;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+std::string decodeInfocardPayload(const std::string& payload) {
+    if (payload.empty()) return {};
+    bool utf16 = false;
+    if (payload.size() >= 2 && static_cast<unsigned char>(payload[0]) == 0xFF &&
+        static_cast<unsigned char>(payload[1]) == 0xFE) {
+        utf16 = true;
+    } else if (payload.size() >= 4 && payload[1] == 0) {
+        utf16 = true;
+    }
+    std::string decoded = utf16
+        ? utf16leToUtf8(payload, 0, payload.size() & ~static_cast<size_t>(1), !utf16 ? false : true)
+        : payload;
+    // RDL/HTML markup: keep text nodes only.
+    size_t nul = decoded.find('\0');
+    if (nul != std::string::npos) decoded.resize(nul);
+    return plainTextFromHtml(decoded);
+}
+
 bool parseResourceDll(const std::string& peBytes, int libraryIndex, NameResolver& out) {
     PeInfo info;
     std::string error;
@@ -358,6 +429,8 @@ bool parseResourceDll(const std::string& peBytes, int libraryIndex, NameResolver
                 if (localId > 0 && chosen->size > 0) {
                     int globalId = libraryIndex * kLibraryStride + static_cast<int>(localId);
                     out.infocards.insert(globalId);
+                    std::string plain = decodeInfocardPayload(payload);
+                    if (!plain.empty()) out.infocardText[globalId] = std::move(plain);
                 }
             }
         }
@@ -382,6 +455,7 @@ std::vector<std::string> parseResourceDllList(const std::string& iniText) {
 bool loadNameResolver(Vfs& vfs, NameResolver& out, std::string* error) {
     out.names.clear();
     out.infocards.clear();
+    out.infocardText.clear();
     out.libraries.clear();
     out.warnings.clear();
     std::string iniText;

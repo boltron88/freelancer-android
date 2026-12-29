@@ -26,12 +26,16 @@ struct NameResolver {
     std::unordered_map<int, std::string> names;
     // Global id -> present RT_HTML infocard resource.
     std::unordered_set<int> infocards;
+    // Global id -> plain text extracted from RT_HTML/RDL infocards.
+    std::unordered_map<int, std::string> infocardText;
     std::vector<std::string> libraries;
     std::vector<std::string> warnings;
 
     // Returns the real UTF-8 name, or fallback when absent/empty.
     std::string resolveName(int idsName, const std::string& fallback) const;
     bool hasInfocard(int idsInfo) const;
+    // Real UTF-8 plain text of an RT_HTML infocard, or fallback when absent/empty.
+    std::string resolveInfocard(int idsInfo, const std::string& fallback = {}) const;
 };
 
 // Parses one PE image's resource tree and adds RT_STRING/RT_HTML entries under

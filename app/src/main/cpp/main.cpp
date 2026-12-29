@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
 
+#include "fldata/bar.h"
 #include "fldata/dealer.h"
 #include "fldata/docking.h"
 #include "fldata/faction.h"
@@ -110,6 +111,10 @@ fldata::trade::PlayerState g_playerState;
 int g_repVersion = 0;
 std::string g_repNotice;
 std::string g_barNotice;
+std::vector<fldata::bar::BarNpc> g_barNpcs;
+std::string g_barBase;
+int g_barVersion = 0;
+std::unordered_map<std::string, unsigned> g_barVisits;
 std::string g_dockedBase;
 int g_targetAttitude = 0;
 
@@ -3534,6 +3539,18 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
                 g_shipStockShieldNick = stockShield.nickname;
             }
             ++g_dealerVersion;
+            g_barNpcs.clear();
+            g_barBase = base;
+            ++g_barVisits[base];
+            if (vfs && !base.empty()) {
+                std::string berr;
+                fldata::bar::loadBarNpcs(*vfs, base, g_nameResolver, g_barVisits[base],
+                                         g_barNpcs, &berr);
+                if (!berr.empty()) LOGE("bar: %s", berr.c_str());
+                LOGI("bar: base=%s visit=%u npcs=%zu", base.c_str(), g_barVisits[base],
+                     g_barNpcs.size());
+            }
+            ++g_barVersion;
         }
     } else {
         g_playerState.docked = false;
@@ -3548,6 +3565,11 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
             g_equipOffers.clear();
             g_dealerBase.clear();
             ++g_dealerVersion;
+        }
+        if (!g_barNpcs.empty() || !g_barBase.empty()) {
+            g_barNpcs.clear();
+            g_barBase.clear();
+            ++g_barVersion;
         }
     }
     bool missionDirty = false;
@@ -4903,39 +4925,115 @@ Java_com_freelancer_android_MainActivity_nativeGetBarInfo(JNIEnv* env, jclass) {
     return env->NewStringUTF(text.c_str());
 }
 
+static std::string requestBribeFactionLocked(const std::string& faction) {
+    std::string message;
+    if (faction.empty() || g_dockedBase.empty()) {
+        message = "Not docked at a faction base.";
+    } else if (!g_factions.find(faction)) {
+        message = "Unknown faction.";
+    } else {
+        const std::string name = resolveNickname(faction);
+        const float rep = repForLocked(faction);
+        if (rep >= fldata::faction::kRepMax - 0.001f) {
+            message = "Reputation with " + name + " is already maxed.";
+        } else {
+            const long long cost = fldata::faction::bribeCost(rep);
+            if (g_playerState.credits < cost) {
+                message = "Need $" + std::to_string(cost) + " for bribe; have $" +
+                          std::to_string(g_playerState.credits);
+            } else {
+                g_playerState.credits -= cost;
+                applyRepDeltaLocked(faction, fldata::faction::kBribeDelta);
+                std::ostringstream ss;
+                ss << "Bribed " << name << ": reputation " << std::showpos
+                   << fldata::faction::kBribeDelta << std::noshowpos << " (-$" << cost
+                   << ")";
+                message = ss.str();
+                savePlayerStateLocked();
+                ++g_marketVersion;
+                ++g_dealerVersion;
+                ++g_barVersion;
+            }
+        }
+        g_barNotice = message;
+    }
+    return message;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_freelancer_android_MainActivity_nativeRequestBribe(JNIEnv* env, jclass) {
     std::string message;
     {
         std::lock_guard<std::mutex> lock(g_tradeMutex);
         std::string faction = g_factions.baseFactionFor(g_dockedBase);
-        if (g_dockedBase.empty() || faction.empty()) {
-            message = "Not docked at a faction base.";
-        } else {
-            const std::string name = resolveNickname(faction);
-            const float rep = repForLocked(faction);
-            if (rep >= fldata::faction::kRepMax - 0.001f) {
-                message = "Reputation with " + name + " is already maxed.";
-            } else {
+        message = requestBribeFactionLocked(faction);
+    }
+    return env->NewStringUTF(message.c_str());
+}
+
+static void replaceAll(std::string& s, const std::string& from, const std::string& to) {
+    for (size_t pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + to.size()))
+        s.replace(pos, from.size(), to);
+}
+
+static std::string formatBribeText(std::string text, const std::string& factionName,
+                                   long long cost) {
+    replaceAll(text, "%F0v1", factionName);
+    replaceAll(text, "%F1v1", "other factions");
+    replaceAll(text, "%F2v1", "other factions");
+    replaceAll(text, "%F3v1", "other factions");
+    replaceAll(text, "%d0", std::to_string(cost));
+    return text;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetBarVersion(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    return g_barVersion;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetBarNpcs(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        for (size_t i = 0; i < g_barNpcs.size(); ++i) {
+            const auto& npc = g_barNpcs[i];
+            if (i) text.push_back('\x1e');
+            text += npc.nickname + std::string(1, '\x1f') + npc.name + std::string(1, '\x1f') +
+                    resolveNickname(npc.affiliation) + std::string(1, '\x1f') +
+                    (npc.offersMissions ? "1" : "0") + std::string(1, '\x1f') +
+                    npc.missionType + std::string(1, '\x1f') + npc.rumor;
+            for (const auto& b : npc.bribes) {
+                const float rep = repForLocked(b.faction);
                 const long long cost = fldata::faction::bribeCost(rep);
-                if (g_playerState.credits < cost) {
-                    message = "Need $" + std::to_string(cost) + " for bribe; have $" +
-                              std::to_string(g_playerState.credits);
-                } else {
-                    g_playerState.credits -= cost;
-                    applyRepDeltaLocked(faction, fldata::faction::kBribeDelta);
-                    std::ostringstream ss;
-                    ss << "Bribed " << name << ": reputation " << std::showpos
-                       << fldata::faction::kBribeDelta << std::noshowpos << " (-$" << cost
-                       << ")";
-                    message = ss.str();
-                    savePlayerStateLocked();
-                    ++g_marketVersion;
-                    ++g_dealerVersion;
-                }
+                text.push_back('\x1d');
+                text += b.faction + std::string(1, '\x1c') + resolveNickname(b.faction) +
+                        std::string(1, '\x1c') + std::to_string(cost) +
+                        std::string(1, '\x1c') +
+                        formatBribeText(b.text, resolveNickname(b.faction), cost);
             }
-            g_barNotice = message;
         }
+        if (!g_barNotice.empty()) {
+            text += std::string(1, '\x1e') + "NOTICE" + std::string(1, '\x1f') +
+                    g_barNotice;
+        }
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeRequestBribeFaction(
+    JNIEnv* env, jclass, jstring faction) {
+    std::string message;
+    if (faction) {
+        const char* chars = env->GetStringUTFChars(faction, nullptr);
+        std::string fac = chars ? chars : "";
+        if (chars) env->ReleaseStringUTFChars(faction, chars);
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        message = requestBribeFactionLocked(fac);
+    } else {
+        message = "No faction selected.";
     }
     return env->NewStringUTF(message.c_str());
 }
