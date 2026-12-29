@@ -68,4 +68,4 @@ Commands/setup: `adb install -r app/build/outputs/apk/debug/app-debug.apk`; flig
 
 ## GitHub Actions
 
-- **PENDING** — This commit's Actions run will be recorded in the follow-up commit (same pattern as TASK-0020).
+- **VERIFIED** — Run `52423127198` on commit `361484d`: `host-tests` job passed in 18s (CMake configure/build/CTest), `build` job passed in 1m9s (debug APK + artifact upload). Overall conclusion `success`.
