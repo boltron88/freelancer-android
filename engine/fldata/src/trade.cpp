@@ -342,7 +342,7 @@ const char* tradeErrorText(TradeError e) {
 
 std::string serializeSave(const PlayerState& s) {
     std::ostringstream body;
-    body << "version=5\n";
+    body << "version=6\n";
     body << "credits=" << s.credits << "\n";
     body << "cargo=";
     for (size_t i = 0; i < s.cargo.size(); ++i) {
@@ -385,6 +385,9 @@ std::string serializeSave(const PlayerState& s) {
         body << faction << ':' << rep;
     }
     body << "\n";
+    body << "home_system=" << s.homeSystem << "\n";
+    body << "home_station=" << s.homeStation << "\n";
+    body << "deaths=" << s.deaths << "\n";
     std::string prefix = body.str();
     std::ostringstream out;
     out << prefix << "checksum=" << std::hex << std::setw(16) << std::setfill('0')
@@ -458,12 +461,13 @@ bool parseSave(const std::string& data, PlayerState& out) {
         if (!get(k, v)) return false;
         vals.push_back(v);
     }
-    const bool v5 = (vals[0] == "5");
+    const bool v6 = (vals[0] == "6");
+    const bool v5 = (vals[0] == "5" || v6);
     const bool v4 = (vals[0] == "4" || v5);
     const bool v3 = (vals[0] == "3" || v4);
     const bool v2 = (vals[0] == "2" || v3);
     if (vals[0] != "1" && !v2) return false;
-    if (fields.size() != (v5 ? 29u : (v4 ? 27u : (v3 ? 24u : (v2 ? 22u : 11u))))) return false;
+    if (fields.size() != (v6 ? 32u : (v5 ? 29u : (v4 ? 27u : (v3 ? 24u : (v2 ? 22u : 11u)))))) return false;
     long long credits = 0;
     if (!parseInt(vals[1], credits) || credits < 0) return false;
 
@@ -612,8 +616,38 @@ bool parseSave(const std::string& data, PlayerState& out) {
             }
         }
     }
+    if (v6) {
+        std::string homeSystem, homeStation, deathsStr;
+        if (!get("home_system", homeSystem) || !get("home_station", homeStation) ||
+            !get("deaths", deathsStr)) {
+            return false;
+        }
+        if (!safeToken(homeSystem) ||
+            (!homeStation.empty() && !safeToken(homeStation))) {
+            return false;
+        }
+        long long deaths = 0;
+        if (!parseInt(deathsStr, deaths) || deaths < 0 || deaths > 1000000000LL) return false;
+        s.homeSystem = homeSystem;
+        s.homeStation = homeStation;
+        s.deaths = static_cast<int>(deaths);
+    } else {
+        s.homeSystem = s.system;
+        s.homeStation = s.docked ? s.station : std::string();
+        s.deaths = 0;
+    }
     out = std::move(s);
     return true;
+}
+
+DeathPenalty applyDeathPenalty(PlayerState& s) {
+    DeathPenalty p;
+    p.creditsLost = s.credits / 10;
+    s.credits -= p.creditsLost;
+    p.cargoUnitsLost = cargoUsed(s);
+    s.cargo.clear();
+    ++s.deaths;
+    return p;
 }
 
 }  // namespace fldata::trade

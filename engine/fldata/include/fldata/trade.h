@@ -35,6 +35,9 @@ struct PlayerState {
     std::string system;
     bool docked = false;
     std::string station;
+    std::string homeSystem = "Li01";
+    std::string homeStation = "Li01_08_base";
+    int deaths = 0;
     float pos[3] = {0.0f, 0.0f, 0.0f};
     float yaw = 0.0f;
     float pitch = 0.0f;
@@ -93,6 +96,13 @@ TradeResult buy(PlayerState& s, const std::vector<Commodity>& market,
 TradeResult sell(PlayerState& s, const std::vector<Commodity>& market,
                  int index, int qty, float priceMultiplier = 1.0f);
 const char* tradeErrorText(TradeError e);
+
+// Death rules: lose all cargo and 10% of credits (rounded down); deaths incremented.
+struct DeathPenalty {
+    long long creditsLost = 0;
+    int cargoUnitsLost = 0;
+};
+DeathPenalty applyDeathPenalty(PlayerState& s);
 
 // Text save with version + FNV-1a checksum. parseSave is strict: any missing
 // field, malformed number, wrong version or checksum mismatch fails.

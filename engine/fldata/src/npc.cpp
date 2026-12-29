@@ -345,7 +345,6 @@ void initWorld(World& world, const Catalog& catalog,
 void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
           const Vec3& playerForward, bool fireHeld) {
     world.events.clear();
-    world.playerRespawnPending = false;
     if (dt <= 0.0f) return;
     if (dt > 0.1f) dt = 0.1f;
     for (int i = 0; i < kMaxExplosions; ++i) {
@@ -355,6 +354,8 @@ void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
             if (e.age >= e.duration) e.active = false;
         }
     }
+    if (world.playerDead) return;
+    world.playerRespawnPending = false;
 
     // Player shield regeneration (real regen_rate is per second).
     if (world.playerShieldRegenDelay > 0.0f) {
@@ -573,18 +574,40 @@ void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
                               world.playerHull, world.playerShield);
                 pushEvent(world, buf);
                 if (world.playerHull <= 0.0f) {
+                    world.playerHull = 0.0f;
+                    world.playerShield = 0.0f;
                     ++world.playerDeaths;
-                    world.playerHull = world.playerMaxHull;
-                    world.playerShield = world.playerMaxShield;
-                    world.playerShieldRegenDelay = 0.0f;
+                    world.playerDead = true;
                     world.playerRespawnPending = true;
+                    if (p.owner >= 0 && p.owner < kMaxNpcs) {
+                        const Npc& killer = world.npcs[p.owner];
+                        world.playerDeathKiller = killer.name.empty() ? "Unknown" : killer.name;
+                        world.playerDeathFaction =
+                            killer.faction.empty() ? "Unknown" : killer.faction;
+                    } else {
+                        world.playerDeathKiller = "Unknown";
+                        world.playerDeathFaction = "Unknown";
+                    }
                     spawnExplosion(world, playerPos);
-                    pushEvent(world, "player destroyed at Manhattan");
-                    pushEvent(world, "player respawn");
+                    char deathBuf[220];
+                    std::snprintf(deathBuf, sizeof(deathBuf), "player destroyed by %s (%s)",
+                                  world.playerDeathKiller.c_str(),
+                                  world.playerDeathFaction.c_str());
+                    pushEvent(world, deathBuf);
                 }
             }
         }
     }
+}
+
+void revivePlayer(World& world) {
+    world.playerHull = world.playerMaxHull;
+    world.playerShield = world.playerMaxShield;
+    world.playerShieldRegenDelay = 0.0f;
+    world.playerFireCooldown = 0.0f;
+    world.playerDead = false;
+    world.playerRespawnPending = false;
+    for (int i = 0; i < kMaxProjectiles; ++i) world.projectiles[i].active = false;
 }
 
 int aliveNpcCount(const World& world) {
@@ -595,14 +618,27 @@ int aliveNpcCount(const World& world) {
     return count;
 }
 
+static std::string hudBar(float value, float maxValue) {
+    const int cells = 10;
+    int fill = maxValue > 0.0f ? static_cast<int>((value / maxValue) * cells + 0.5f) : 0;
+    if (fill < 0) fill = 0;
+    if (fill > cells) fill = cells;
+    std::string bar(static_cast<size_t>(cells), '-');
+    for (int i = 0; i < fill; ++i) bar[static_cast<size_t>(i)] = '#';
+    return bar;
+}
+
 std::string hudLine(const World& world) {
-    char buf[256];
+    char buf[320];
     const Npc& n0 = world.npcs[0];
     const Npc& n1 = world.npcs[1];
     const Npc& n2 = world.npcs[2];
+    const std::string hullBar = hudBar(world.playerHull, world.playerMaxHull);
+    const std::string shieldBar = hudBar(world.playerShield, world.playerMaxShield);
     std::snprintf(buf, sizeof(buf),
-                  "HULL %.0f/%.0f  SHIELD %.0f/%.0f | NPCs %d/%d | kills %d shots P%d N%d | hits P%d N%d",
-                  world.playerHull, world.playerMaxHull, world.playerShield, world.playerMaxShield,
+                  "HULL [%s] %.0f/%.0f  SHIELD [%s] %.0f/%.0f | NPCs %d/%d | kills %d shots P%d N%d | hits P%d N%d",
+                  hullBar.c_str(), world.playerHull, world.playerMaxHull,
+                  shieldBar.c_str(), world.playerShield, world.playerMaxShield,
                   aliveNpcCount(world), kMaxNpcs, world.npcKills, world.playerShots,
                   world.npcShots, world.playerHits, world.npcHits);
     std::string line(buf);

@@ -16,6 +16,8 @@ import android.os.StatFs;
 import android.provider.DocumentsContract;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -71,6 +73,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private Button audioVolDownButton;
     private Button audioVolUpButton;
     private TextView combatView;
+    private TextView deathOverlay;
+    private float touchSteerX, touchSteerY, touchThrottle;
+    private float padSteerX, padSteerY, padThrottle;
+    private float dpadSteerX, dpadThrottle;
     private LinearLayout actionBar;
     private LinearLayout basePanel;
     private TextView baseInfoView;
@@ -123,7 +129,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             String flight = nativeGetFlightInfo();
             String combat = nativeGetCombatInfo();
             String target = nativeGetTargetInfo();
+            String death = nativeGetDeathInfo();
             int phase = nativeGetDockPhase();
+            if (deathOverlay != null) {
+                boolean dead = death != null && !death.isEmpty();
+                if (dead) deathOverlay.setText(death);
+                deathOverlay.setVisibility(dead ? View.VISIBLE : View.GONE);
+                if (overlay != null) overlay.setVisibility(dead ? View.GONE : View.VISIBLE);
+                if (actionBar != null) actionBar.setVisibility(dead ? View.GONE : View.VISIBLE);
+            }
             if (combatView != null) {
                 combatView.setText(combat == null ? "" : combat);
                 combatView.setVisibility(phase == 2 ? View.GONE : View.VISIBLE);
@@ -327,12 +341,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             });
             dockButton = new Button(this);
             dockButton.setText("DOCK");
-            dockButton.setOnClickListener(v -> {
-                nativePlayUiSound();
-                if (targetLaneTransit || targetLaneEnter) nativeRequestTradelane();
-                else if (targetJumpable) nativeRequestJump();
-                else nativeRequestDock();
-            });
+            dockButton.setOnClickListener(v -> activateDockButton());
             actionBar.addView(fireButton);
             actionBar.addView(targetButton);
             actionBar.addView(mapButton);
@@ -383,6 +392,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     Gravity.BOTTOM | Gravity.END);
             combatLp.setMargins(24, 24, 30, 185);
             root.addView(combatView, combatLp);
+
+            deathOverlay = new TextView(this);
+            deathOverlay.setTextColor(Color.rgb(255, 90, 70));
+            deathOverlay.setBackgroundColor(0xE6000000);
+            deathOverlay.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            deathOverlay.setTextSize(24f);
+            deathOverlay.setGravity(Gravity.CENTER);
+            deathOverlay.setPadding(48, 48, 48, 48);
+            deathOverlay.setVisibility(View.GONE);
+            root.addView(deathOverlay, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER));
 
             basePanel = new LinearLayout(this);
             basePanel.setOrientation(LinearLayout.VERTICAL);
@@ -886,13 +908,100 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     throttle = clamp((throttleStartY - e.getY(i)) / (h * 0.25f));
                 }
             }
-            nativeSetInput(steerX, steerY, throttle);
+            touchSteerX = steerX;
+            touchSteerY = steerY;
+            touchThrottle = throttle;
+            applyFlightInput();
             return true;
         }
 
         private float clamp(float v) {
             return Math.max(-1f, Math.min(1f, v));
         }
+    }
+
+    private void activateDockButton() {
+        nativePlayUiSound();
+        if (targetLaneTransit || targetLaneEnter) nativeRequestTradelane();
+        else if (targetJumpable) nativeRequestJump();
+        else nativeRequestDock();
+    }
+
+    private float clampInput(float v) {
+        return Math.max(-1f, Math.min(1f, v));
+    }
+
+    private static float deadzone(float v) {
+        return Math.abs(v) < 0.12f ? 0f : v;
+    }
+
+    private void applyFlightInput() {
+        nativeSetInput(clampInput(touchSteerX + padSteerX + dpadSteerX),
+                clampInput(touchSteerY + padSteerY),
+                clampInput(touchThrottle + padThrottle + dpadThrottle));
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if (renderActive && (e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+            padSteerX = deadzone(e.getAxisValue(MotionEvent.AXIS_X));
+            padSteerY = -deadzone(e.getAxisValue(MotionEvent.AXIS_Y));
+            float rt = e.getAxisValue(MotionEvent.AXIS_RTRIGGER);
+            float rightY = deadzone(e.getAxisValue(MotionEvent.AXIS_RY));
+            padThrottle = clampInput(rt + (-rightY));
+            applyFlightInput();
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (!renderActive) return super.dispatchKeyEvent(e);
+        int code = e.getKeyCode();
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (e.getAction() == KeyEvent.ACTION_UP || down) {
+            switch (code) {
+                case KeyEvent.KEYCODE_BUTTON_A:
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                    nativeSetFire(down);
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_B:
+                case KeyEvent.KEYCODE_BUTTON_R1:
+                    if (down && e.getRepeatCount() == 0) nativeCycleTarget();
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_X:
+                case KeyEvent.KEYCODE_BUTTON_L1:
+                    if (down && e.getRepeatCount() == 0) activateDockButton();
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_Y:
+                    if (down && e.getRepeatCount() == 0) {
+                        if (mapView != null && mapView.getVisibility() == View.VISIBLE) hideMap();
+                        else showMap();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    dpadThrottle = down ? 1f : 0f;
+                    applyFlightInput();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    dpadThrottle = down ? -1f : 0f;
+                    applyFlightInput();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    dpadSteerX = down ? -1f : 0f;
+                    applyFlightInput();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    dpadSteerX = down ? 1f : 0f;
+                    applyFlightInput();
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return super.dispatchKeyEvent(e);
     }
 
     private void refreshMissionUi() {
@@ -1239,6 +1348,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSetInput(float steerX, float steerY, float throttle);
     private static native String nativeGetFlightInfo();
     private static native String nativeGetCombatInfo();
+    private static native String nativeGetDeathInfo();
     private static native void nativeSetMapOpen(boolean open);
     public static native String nativeGetMapData(int mode);
     public static native void nativeMapSetTarget(int index);

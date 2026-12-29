@@ -129,6 +129,12 @@ int main() {
     s.mission.faction = "li_n_grp";
     s.reputation["li_n_grp"] = 0.5f;
     s.reputation["fc_ou_grp"] = -0.25f;
+    s.system = "Li01";
+    s.docked = true;
+    s.station = "Li01_08_base";
+    s.homeSystem = "Li01";
+    s.homeStation = "Li01_08_base";
+    s.deaths = 3;
     s.audioVolume = 0.65f;
     s.audioMuted = true;
     s.shipNick = "test_ship";
@@ -165,12 +171,54 @@ int main() {
     assert(loaded.shipNick == "test_ship");
     assert(loaded.gunNick == "test_gun");
     assert(loaded.shieldNick == "test_shield");
+    assert(loaded.homeSystem == "Li01" && loaded.homeStation == "Li01_08_base");
+    assert(loaded.deaths == 3);
+
+    auto fixChecksum = [](std::string text) {
+        size_t ck = text.find("checksum=");
+        uint64_t hash = 1469598103934665603ULL;
+        for (size_t i = 0; i < ck; ++i) {
+            hash ^= static_cast<unsigned char>(text[i]);
+            hash *= 1099511628211ULL;
+        }
+        std::ostringstream hex;
+        hex << std::hex << std::setw(16) << std::setfill('0') << hash << "\n";
+        text.replace(ck, text.size() - ck, "checksum=" + hex.str());
+        return text;
+    };
+
+    // Migration: a v5 save (29 fields, before home/deaths) loads defaults.
+    std::string v5 = saved;
+    v5.replace(v5.find("version=6"), 9, "version=5");
+    for (const char* line : {"home_system=", "home_station=", "deaths="}) {
+        size_t p = v5.find(line);
+        assert(p != std::string::npos);
+        v5.erase(p, v5.find('\n', p) - p + 1);
+    }
+    v5 = fixChecksum(v5);
+    PlayerState migratedV5;
+    assert(parseSave(v5, migratedV5));
+    assert(migratedV5.homeSystem == "Li01" && migratedV5.homeStation == "Li01_08_base");
+    assert(migratedV5.deaths == 0);
+
+    // Death rules: all cargo lost, 10% credits lost, deaths persisted.
+    {
+        PlayerState dead;
+        dead.credits = 1005;
+        dead.cargo = {{"commodity_boron", 5}, {"commodity_gold", 2}};
+        dead.deaths = 1;
+        DeathPenalty p = applyDeathPenalty(dead);
+        assert(p.creditsLost == 100 && dead.credits == 905);
+        assert(p.cargoUnitsLost == 7 && dead.cargo.empty());
+        assert(dead.deaths == 2);
+    }
 
     // Migration: a v3 save (24 fields, before ship/equipment) loads defaults.
     std::string v3 = saved;
-    v3.replace(v3.find("version=5"), 9, "version=3");
+    v3.replace(v3.find("version=6"), 9, "version=3");
     for (const char* line :
-         {"ship=", "equip_gun=", "equip_shield=", "mission_faction=", "reputation="}) {
+         {"ship=", "equip_gun=", "equip_shield=", "mission_faction=", "reputation=",
+          "home_system=", "home_station=", "deaths="}) {
         size_t p = v3.find(line);
         assert(p != std::string::npos);
         v3.erase(p, v3.find('\n', p) - p + 1);
@@ -186,14 +234,17 @@ int main() {
     v3.replace(ck, v3.size() - ck, "checksum=" + h3s.str());
     PlayerState migratedV3;
     assert(parseSave(v3, migratedV3));
+    assert(migratedV3.deaths == 0 && migratedV3.homeSystem == "Li01");
+    assert(migratedV3.homeStation == "Li01_08_base");
     assert(migratedV3.shipNick == "bw_fighter");
     assert(migratedV3.gunNick.empty() && migratedV3.shieldNick.empty());
     assert(migratedV3.mission.faction.empty() && migratedV3.reputation.empty());
 
     // Migration: a v4 save (27 fields, before faction data) loads defaults.
     std::string v4 = saved;
-    v4.replace(v4.find("version=5"), 9, "version=4");
-    for (const char* line : {"mission_faction=", "reputation="}) {
+    v4.replace(v4.find("version=6"), 9, "version=4");
+    for (const char* line : {"mission_faction=", "reputation=", "home_system=",
+                             "home_station=", "deaths="}) {
         size_t p = v4.find(line);
         assert(p != std::string::npos);
         v4.erase(p, v4.find('\n', p) - p + 1);
@@ -230,6 +281,23 @@ int main() {
     assert(std::fabs(migrated.audioVolume - 0.8f) < 1e-4f && !migrated.audioMuted);
     assert(!migrated.mission.active && migrated.mission.serial == 0);
 
+    // Death rules: all cargo lost, 10% credits lost, death count persisted.
+    {
+        PlayerState p;
+        p.system = "Li01";
+        p.credits = 10050;
+        p.cargo = {{"water", 3}, {"food", 2}};
+        p.deaths = 1;
+        DeathPenalty dp = applyDeathPenalty(p);
+        assert(dp.creditsLost == 1005 && p.credits == 9045);
+        assert(dp.cargoUnitsLost == 5 && p.cargo.empty());
+        assert(p.deaths == 2);
+        std::string savedAfter = serializeSave(p);
+        PlayerState re;
+        assert(parseSave(savedAfter, re));
+        assert(re.credits == 9045 && re.cargo.empty() && re.deaths == 2);
+    }
+
     // Corruption cases must be rejected, never partially trusted.
     PlayerState corrupt;
     std::string bad = saved;
@@ -243,7 +311,7 @@ int main() {
     std::string noChecksum = saved.substr(0, saved.find("checksum="));
     assert(!parseSave(noChecksum, corrupt));
     std::string wrongVersion = saved;
-    size_t v = wrongVersion.find("version=5");
+    size_t v = wrongVersion.find("version=6");
     assert(v != std::string::npos);
     wrongVersion.replace(v, 9, "version=9");
     // Recompute checksum isn't easy here; wrong version with old checksum is rejected anyway.

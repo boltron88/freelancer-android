@@ -104,6 +104,7 @@ std::atomic<bool> g_devNearGate{false};
 std::atomic<bool> g_devNearLane{false};
 std::string g_targetInfo;
 std::string g_baseInfo;
+std::string g_deathInfo;
 std::string g_savePath;
 std::mutex g_tradeMutex;
 fldata::faction::Db g_factions;
@@ -2601,13 +2602,34 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                           g_spawner.activePopulation(g_npcWorld), fldata::npc::kMaxNpcs,
                           g_spawner.lastZone.c_str(), g_spawner.lastEncounter.c_str(),
                           g_spawner.lastFaction.c_str(), g_spawner.lastShip.c_str());
-            char ci[384];
+            auto hudBar = [](float v, float m) {
+                int fill = m > 0.0f ? static_cast<int>(v / m * 10.0f + 0.5f) : 0;
+                if (fill < 0) fill = 0;
+                if (fill > 10) fill = 10;
+                return std::string(static_cast<size_t>(fill), '#') +
+                       std::string(static_cast<size_t>(10 - fill), '-');
+            };
+            std::string targetName = "none";
+            if (g_targetIndex >= 0 && g_targetIndex < static_cast<int>(r.systemObjects.size())) {
+                const auto& to = r.systemObjects[g_targetIndex];
+                targetName = resolveResourceName(to.idsName, to.nickname);
+            }
+            float throttle = g_inputThrottle.load();
+            long long hudCredits = 0;
+            {
+                std::lock_guard<std::mutex> lock(g_tradeMutex);
+                hudCredits = g_playerState.credits;
+            }
+            char ci[640];
             std::snprintf(ci, sizeof(ci),
-                          "HULL %.0f/%.0f   SHIELD %.0f/%.0f\nNPCs %d/%d alive   KILLS %d   RESPAWNS %d\nShots P%d N%d   Hits P%d N%d",
+                          "HULL     [%s] %.0f/%.0f\nSHIELD   [%s] %.0f/%.0f\nTHROTTLE [%s] %+d%%\nSPEED    %.0f m/s   TARGET %s\nCREDITS  $%lld   NPCs %d/%d   KILLS %d\nShots P%d N%d   Hits P%d N%d",
+                          hudBar(g_npcWorld.playerHull, g_npcWorld.playerMaxHull).c_str(),
                           g_npcWorld.playerHull, g_npcWorld.playerMaxHull,
+                          hudBar(g_npcWorld.playerShield, g_npcWorld.playerMaxShield).c_str(),
                           g_npcWorld.playerShield, g_npcWorld.playerMaxShield,
-                          npcAlive, fldata::npc::kMaxNpcs, g_npcWorld.npcKills,
-                          g_npcWorld.npcRespawns, g_npcWorld.playerShots, g_npcWorld.npcShots,
+                          hudBar(throttle, 1.0f).c_str(), static_cast<int>(throttle * 100.0f + (throttle >= 0 ? 0.5f : -0.5f)),
+                          st.speed, targetName.c_str(), hudCredits, npcAlive, fldata::npc::kMaxNpcs,
+                          g_npcWorld.npcKills, g_npcWorld.playerShots, g_npcWorld.npcShots,
                           g_npcWorld.playerHits, g_npcWorld.npcHits);
             std::string missionLine = "MISSION: none (job board at " +
                                       resolveNickname("Li01_08_base") + ")";
@@ -2711,15 +2733,13 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                 const std::string baseName =
                     o.base.empty() ? "(none)" : resolveNickname(o.base);
                 std::snprintf(tbuf, sizeof(tbuf),
-                              "Target: %s [%s/%s] base=%s ids_name=%d dockable=%s range=%.0f m "
-                              "hull=%.0f m inDockRange=%s (<=%.0f m) inJumpRange=%s (<=%.0f m) | "
-                              "phase=%s | Jumpable: %s%s%s",
+                              "TARGET: %s\nType: %s (%s)  base=%s  dockable=%s\nDistance: %.0f m  surface: %.0f m  inDockRange=%s (<=%.0f m)\nJumpable: %s  inJumpRange=%s (<=%.0f m)%s%s\nPhase: %s  ids_name=%d",
                               displayName.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
-                              baseName.c_str(), o.idsName,
-                              o.dockable ? "YES" : "NO", dist, surface, inRange ? "YES" : "NO",
-                              kDockSurfaceRange, inJumpRange ? "YES" : "NO", fldata::jump::kJumpRange,
-                              fldata::docking::phaseName(dockSnap.phase),
-                              jumpable ? "YES" : "NO", jumpExtra.c_str(), laneExtra.c_str());
+                              baseName.c_str(), o.dockable ? "YES" : "NO", dist, surface,
+                              inRange ? "YES" : "NO", kDockSurfaceRange,
+                              jumpable ? "YES" : "NO", inJumpRange ? "YES" : "NO",
+                              fldata::jump::kJumpRange, jumpExtra.c_str(), laneExtra.c_str(),
+                              fldata::docking::phaseName(dockSnap.phase), o.idsName);
                 targetInfo = tbuf;
                 std::string factionNick = g_factions.baseFactionFor(o.base);
                 if (factionNick.empty()) factionNick = g_factions.baseFactionFor(o.nickname);
@@ -2732,9 +2752,11 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                     auto att = g_factions.attitude(rep);
                     targetAttitude = static_cast<int>(att);
                     char fbuf[256];
-                    std::snprintf(fbuf, sizeof(fbuf), "\nFaction: %s (%s) rep=%+.2f",
-                                  resolveNickname(factionNick).c_str(), attitudeLabel(att), rep);
-                    targetInfo += fbuf;
+                    std::snprintf(fbuf, sizeof(fbuf),
+                                  "Faction: %s (%s)  attitude: %s  rep=%+.2f",
+                                  resolveNickname(factionNick).c_str(), factionNick.c_str(),
+                                  attitudeLabel(att), rep);
+                    targetInfo = fbuf + std::string("\n") + targetInfo;
                     if (dockSnap.phase == fldata::docking::Phase::Docked) {
                         baseInfo += fbuf;
                     }
@@ -2749,8 +2771,34 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                     baseInfo = std::string(bbuf) + baseInfo;
                 }
             } else {
-                targetInfo = std::string("Target: none (tap TARGET) | phase=") +
-                             fldata::docking::phaseName(dockSnap.phase);
+                const fldata::npc::Npc* nearestNpc = nullptr;
+                float bestNpcDist = 1e30f;
+                for (const auto& n : g_npcWorld.npcs) {
+                    if (!n.active || !n.alive) continue;
+                    float dx = n.pos.x - st.pos[0], dy = n.pos.y - st.pos[1],
+                          dz = n.pos.z - st.pos[2];
+                    float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    if (d < bestNpcDist) {
+                        bestNpcDist = d;
+                        nearestNpc = &n;
+                    }
+                }
+                if (nearestNpc) {
+                    auto att = g_factions.attitude(repForLocked(nearestNpc->faction));
+                    char nbuf[384];
+                    std::snprintf(nbuf, sizeof(nbuf),
+                                  "TARGET: %s\nFaction: %s  attitude: %s (%s)\nDistance: %.0f m\nSHIELD [%.0f/%.0f]  HULL [%.0f/%.0f]\nTarget: none (tap TARGET)",
+                                  nearestNpc->name.c_str(),
+                                  resolveNickname(nearestNpc->faction).c_str(), attitudeLabel(att),
+                                  nearestNpc->hostile ? "HOSTILE" : "NEUTRAL", bestNpcDist,
+                                  nearestNpc->shield, nearestNpc->maxShield, nearestNpc->hull,
+                                  nearestNpc->maxHull);
+                    targetInfo = nbuf;
+                    targetAttitude = static_cast<int>(att);
+                } else {
+                    targetInfo = std::string("Target: none (tap TARGET) | phase=") +
+                                 fldata::docking::phaseName(dockSnap.phase);
+                }
             }
             std::lock_guard<std::mutex> lock(g_infoMutex);
             g_targetInfo = targetInfo;
@@ -3147,6 +3195,34 @@ static bool loadTradeStateFromDiskLocked(fldata::Vfs& vfs) {
     return false;
 }
 
+// Places a respawn point outside a docked base, facing it.
+static bool findHomeSpawn(const Renderer& r, const std::string& baseNick, float outPos[3],
+                          float& outYaw) {
+    if (baseNick.empty()) return false;
+    for (const auto& o : r.systemObjects) {
+        const std::string& nick = o.base.empty() ? o.nickname : o.base;
+        if (nick != baseNick) continue;
+        float dx = o.pos[0], dy = o.pos[1], dz = o.pos[2];
+        float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (len < 1.0f) {
+            dx = 0.0f;
+            dy = 0.0f;
+            dz = 1.0f;
+            len = 1.0f;
+        }
+        dx /= len;
+        dy /= len;
+        dz /= len;
+        const float dist = o.radius + 900.0f;
+        outPos[0] = o.pos[0] + dx * dist;
+        outPos[1] = o.pos[1] + dy * dist;
+        outPos[2] = o.pos[2] + dz * dist;
+        outYaw = std::atan2(-dx, dz);
+        return true;
+    }
+    return false;
+}
+
 // Called once after the initial loadScene; restores station/space state.
 static void applySavedPlayerState(const Renderer& r) {
     fldata::trade::PlayerState saved;
@@ -3181,6 +3257,15 @@ static void applySavedPlayerState(const Renderer& r) {
     }
     g_flight.roll = 0.0f;
     g_flight.speed = 0.0f;
+    {
+        float homePos[3] = {0.0f, 300.0f, 2400.0f};
+        float homeYaw = 0.0f;
+        if (findHomeSpawn(r, saved.homeStation, homePos, homeYaw)) {
+            for (int a = 0; a < 3; ++a) g_homeSpawnPos[a] = homePos[a];
+            g_homeSpawnYaw = homeYaw;
+        }
+    }
+    g_npcWorld.playerDeaths = std::max(0, saved.deaths);
     if (saved.hull > 0.0f) {
         g_npcWorld.playerHull = std::min(saved.hull, g_npcWorld.playerMaxHull);
     }
@@ -3474,6 +3559,10 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
         pitch = g_flight.pitch;
         hull = g_npcWorld.playerHull;
         shield = g_npcWorld.playerShield;
+        if (g_npcWorld.playerDead) {
+            hull = g_npcWorld.playerMaxHull;
+            shield = g_npcWorld.playerMaxShield;
+        }
     }
     static bool prevDocked = false;
     static int prevStationIdx = -1;
@@ -3498,6 +3587,20 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
     if (docked) {
         g_playerState.docked = true;
         g_playerState.station = base;
+        if (!base.empty() &&
+            (g_playerState.homeSystem != systemNick || g_playerState.homeStation != base)) {
+            g_playerState.homeSystem = systemNick;
+            g_playerState.homeStation = base;
+            changed = true;
+        }
+        {
+            float homePos[3];
+            float homeYaw = 0.0f;
+            if (findHomeSpawn(r, base, homePos, homeYaw)) {
+                for (int a = 0; a < 3; ++a) g_homeSpawnPos[a] = homePos[a];
+                g_homeSpawnYaw = homeYaw;
+            }
+        }
         if (changed) {
             g_barNotice.clear();
             std::vector<fldata::trade::Commodity> market;
@@ -3836,6 +3939,11 @@ void renderThread(ANativeWindow* window) {
         auto lastStep = std::chrono::steady_clock::now();
         auto lastAutoSave = std::chrono::steady_clock::now();
         auto lastAudioLog = lastAutoSave;
+        bool deathActive = false;
+        bool deathRespawnPending = false;
+        float deathRemaining = 0.0f;
+        std::string deathHomeSystem;
+        std::string deathHomeStation;
         float accumulator = 0.0f;
         while (g_running.load()) {
             auto now = std::chrono::steady_clock::now();
@@ -4001,6 +4109,13 @@ void renderThread(ANativeWindow* window) {
                 }
                 int steps = 0;
                 while (accumulator >= fldata::flight::kFixedDt && steps < 30) {
+                    if (deathActive) {
+                        deathRemaining -= fldata::flight::kFixedDt;
+                        if (deathRemaining <= 0.0f) deathRespawnPending = true;
+                        accumulator -= fldata::flight::kFixedDt;
+                        ++steps;
+                        continue;
+                    }
                     if (jumpActive()) {
                         bool arrived = fldata::jump::step(g_jump, fldata::flight::kFixedDt);
                         float t = std::min(1.0f, g_jump.elapsed / fldata::jump::kJumpDuration);
@@ -4127,29 +4242,102 @@ void renderThread(ANativeWindow* window) {
                                 }
                             }
                         }
-                        if (g_npcWorld.playerRespawnPending) {
-                            for (int a = 0; a < 3; ++a) g_flight.pos[a] = g_homeSpawnPos[a];
-                            g_flight.yaw = g_homeSpawnYaw;
-                            g_flight.pitch = 0.0f;
-                            g_flight.roll = 0.0f;
-                            g_flight.speed = 0.0f;
-                            g_npcWorld.playerRespawnPending = false;
+                        if (g_npcWorld.playerDead && !deathActive) {
+                            deathActive = true;
+                            deathRemaining = 3.0f;
+                            fldata::trade::DeathPenalty penalty;
+                            bool missionFailed = false;
+                            int deaths = 0;
                             {
                                 std::lock_guard<std::mutex> lock(g_tradeMutex);
-                                if (g_playerState.mission.active &&
-                                    !g_playerState.mission.faction.empty()) {
-                                    applyRepEventLocked(g_playerState.mission.faction,
-                                                        "random_mission_failure");
-                                    savePlayerStateLocked();
+                                deathHomeSystem = g_playerState.homeSystem;
+                                deathHomeStation = g_playerState.homeStation;
+                                penalty = fldata::trade::applyDeathPenalty(g_playerState);
+                                deaths = g_playerState.deaths;
+                                if (g_playerState.mission.active) {
+                                    missionFailed = true;
+                                    if (!g_playerState.mission.faction.empty()) {
+                                        applyRepEventLocked(g_playerState.mission.faction,
+                                                            "random_mission_failure");
+                                    }
+                                    g_playerState.mission.active = false;
+                                    ++g_missionVersion;
+                                    g_missionNotice = "Mission failed: ship destroyed";
                                 }
+                                savePlayerStateLocked();
                             }
-                            LOGI("npc: player respawned at Manhattan approach");
+                            char dbuf[512];
+                            std::snprintf(dbuf, sizeof(dbuf),
+                                          "SHIP DESTROYED\nKilled by %s (%s)\nCredits lost: %lld\nCargo lost: %d units\n%s\nRespawning at %s...",
+                                          g_npcWorld.playerDeathKiller.empty()
+                                              ? "Unknown"
+                                              : g_npcWorld.playerDeathKiller.c_str(),
+                                          g_npcWorld.playerDeathFaction.empty()
+                                              ? "Unknown"
+                                              : g_npcWorld.playerDeathFaction.c_str(),
+                                          penalty.creditsLost, penalty.cargoUnitsLost,
+                                          missionFailed ? "Mission failed" : "No active mission",
+                                          deathHomeStation.empty()
+                                              ? "last base (system spawn)"
+                                              : resolveNickname(deathHomeStation).c_str());
+                            {
+                                std::lock_guard<std::mutex> lock(g_infoMutex);
+                                g_deathInfo = dbuf;
+                            }
+                            LOGI("death: killer=%s faction=%s deaths=%d creditsLost=%lld cargoLost=%d missionFailed=%d home=%s/%s",
+                                 g_npcWorld.playerDeathKiller.c_str(),
+                                 g_npcWorld.playerDeathFaction.c_str(), deaths,
+                                 penalty.creditsLost, penalty.cargoUnitsLost,
+                                 missionFailed ? 1 : 0, deathHomeSystem.c_str(),
+                                 deathHomeStation.c_str());
                         }
                     }
                     accumulator -= fldata::flight::kFixedDt;
                     ++steps;
                 }
                 if (accumulator > fldata::flight::kFixedDt * 4) accumulator = 0.0f;
+            }
+            if (deathRespawnPending) {
+                deathRespawnPending = false;
+                bool ok = true;
+                if (deathHomeSystem.empty() || deathHomeSystem != activeSystemNick) {
+                    float dummyPos[3] = {0, 300, 2400};
+                    float dummyYaw = 0.0f;
+                    ok = !deathHomeSystem.empty() && sceneVfs && sceneAssets &&
+                         !activeModelPath.empty() &&
+                         loadScene(r, *sceneVfs, *sceneAssets, activeModelPath, activeMaterialPath,
+                                   deathHomeSystem, "", false, false, false, dummyPos, dummyYaw);
+                    if (ok) activeSystemNick = deathHomeSystem;
+                }
+                if (ok) {
+                    float homePos[3] = {g_homeSpawnPos[0], g_homeSpawnPos[1], g_homeSpawnPos[2]};
+                    float homeYaw = g_homeSpawnYaw;
+                    findHomeSpawn(r, deathHomeStation, homePos, homeYaw);
+                    {
+                        std::lock_guard<std::mutex> lock(g_flightMutex);
+                        for (int a = 0; a < 3; ++a) g_flight.pos[a] = homePos[a];
+                        g_flight.yaw = homeYaw;
+                        g_flight.pitch = 0.0f;
+                        g_flight.roll = 0.0f;
+                        g_flight.speed = 0.0f;
+                        g_dock = fldata::docking::State{};
+                        g_targetIndex = -1;
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(g_tradeMutex);
+                        fldata::npc::revivePlayer(g_npcWorld);
+                        g_playerState.system = activeSystemNick;
+                        savePlayerStateLocked();
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(g_infoMutex);
+                        g_deathInfo.clear();
+                    }
+                    LOGI("death: respawned at base %s in %s pos=(%.0f,%.0f,%.0f)",
+                         deathHomeStation.c_str(), activeSystemNick.c_str(), homePos[0],
+                         homePos[1], homePos[2]);
+                }
+                deathActive = false;
             }
             if (needJumpReload) {
                 std::string dest = g_jump.destSystem;
@@ -4524,6 +4712,16 @@ Java_com_freelancer_android_MainActivity_nativeSetDevNearLane(JNIEnv*, jclass) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_freelancer_android_MainActivity_nativeRequestLaunch(JNIEnv*, jclass) {
     g_cmdLaunch.store(true);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetDeathInfo(JNIEnv* env, jclass) {
+    std::string info;
+    {
+        std::lock_guard<std::mutex> lock(g_infoMutex);
+        info = g_deathInfo;
+    }
+    return env->NewStringUTF(info.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL

@@ -133,6 +133,9 @@ struct World {
     Explosion explosions[kMaxExplosions];
     std::vector<Obstacle> obstacles;
     bool playerRespawnPending = false;
+    bool playerDead = false;
+    std::string playerDeathKiller;
+    std::string playerDeathFaction;
 
     float playerHull = 0.0f, playerMaxHull = 1.0f;
     float playerShield = 0.0f, playerMaxShield = 0.0f;
@@ -156,6 +159,8 @@ void initWorld(World& world, const Catalog& catalog,
                const std::vector<Obstacle>& obstacles);
 void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
           const Vec3& playerForward, bool fireHeld);
+// Restores hull/shield after the death screen finishes. Does not move the player.
+void revivePlayer(World& world);
 int aliveNpcCount(const World& world);
 std::string hudLine(const World& world);
 

@@ -275,8 +275,17 @@ int main() {
             npc::step(w, c, 1.0f / 120.0f, {0, 0, 300}, {0, 0, -1}, false);
             if (w.playerRespawnPending) sawDeath = true;
         }
-        assert(w.playerDeaths >= 1);
+        assert(w.playerDeaths == 1);
         assert(sawDeath);
+        assert(w.playerDead);
+        assert(w.playerRespawnPending);
+        assert(w.playerHull == 0.0f);
+        assert(!w.playerDeathKiller.empty() && !w.playerDeathFaction.empty());
+        int deaths = w.playerDeaths;
+        npc::step(w, c, 1.0f / 120.0f, {0, 0, 300}, {0, 0, -1}, false);
+        assert(w.playerDeaths == deaths);
+        npc::revivePlayer(w);
+        assert(!w.playerDead && !w.playerRespawnPending);
         assert(w.playerHull == w.playerMaxHull);
         assert(w.playerShield == w.playerMaxShield);
     }

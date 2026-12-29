@@ -76,6 +76,8 @@ commodities, factions, missions) with verified/total per category.
 ## Front end
 - [ ] Intro, main menu, new/load game, options, credits, pause,
       death/respawn, MP character creation, server browser
+      (TASK-0028: death screen/penalties/respawn at home base VERIFIED;
+       main menu/save-slot UI/MP NOT-STARTED; `reports/SESSION-0028.md`)
 
 ## Flight & navigation
 - [ ] Touch/controller/KBM flight, strafe, reverse, engine kill,
@@ -98,7 +100,9 @@ commodities, factions, missions) with verified/total per category.
        universe map with 53 real system names and 178 jump connections,
        singleton overlay; pinch zoom IMPLEMENTED-UNVERIFIED on physical
        multi-touch; route autopilot, visited persistence and reputation
-       colours out of scope; see `reports/SESSION-0024.md`)
+       colours out of scope; see `reports/SESSION-0024.md`; TASK-0028
+       controller mapping documented in `docs/CONTROLLER.md`, DPAD steering
+       verified via adb; physical gamepad axes IMPLEMENTED-UNVERIFIED)
 
 ## Combat & damage
 - [ ] Guns/turrets, missiles, torpedoes, mines, countermeasures,
@@ -107,7 +111,10 @@ commodities, factions, missions) with verified/total per category.
       (TASK-0017 Li01 slice VERIFIED: NPC patrol guns, red/cyan projectiles,
       shield-then-hull damage, orange explosion placeholder, kill/respawn
       8 s events, player HUD, FIRE hold; see `reports/SESSION-0017.md`;
-      missiles/mines/fuses/debris/other NPC types NOT-STARTED)
+      missiles/mines/fuses/debris/other NPC types NOT-STARTED;
+      TASK-0028 HUD bars/target/credits/throttle readable landscape VERIFIED,
+      player death screen/penalties/respawn VERIFIED; see
+      `reports/SESSION-0028.md`)
 
 ## Universe simulation
 - [ ] Encounters, patrols, traders, police contraband scans,

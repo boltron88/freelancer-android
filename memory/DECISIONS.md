@@ -85,8 +85,10 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
   (and fall back to straight forward otherwise).
 - NPC death removes the ship immediately, shows an orange octahedron
   explosion placeholder for 0.8 s, respawns after 8 s at the route start;
-  player death restores hull/shield and resets flight pose to the captured
-  Li01 Manhattan-approach spawn pose.
+  player death (TASK-0028) shows a 3 s `SHIP DESTROYED` overlay, loses all
+  cargo and 10% credits (floor), fails any active mission with the
+  `random_mission_failure` rep event, persists `deaths`/home base in save v6,
+  then respawns outside the last docked base with hull/shield restored.
 
 ## TASK-0019 — job board + missions (2026-12-29)
 - `fldata/mission.h/.cpp` is pure mission state/offer logic with no
