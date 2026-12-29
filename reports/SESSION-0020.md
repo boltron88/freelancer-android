@@ -63,4 +63,4 @@ Date: 2026-12-29
 - [x] No retail assets or unlock codes committed — **VERIFIED** (`git diff --stat` source/tests/docs/screenshots only).
 
 ## GitHub Actions
-- Pending push; see final session note / STATUS.md for run result.
+- **VERIFIED** — Run `52417302017` on commit `668e5a0` (TASK-0020 native audio): `host-tests` passed (CTest 14/14 including `audio_test` + `trade_test`) and `build` passed (debug APK + artifact upload), conclusion `success`.
