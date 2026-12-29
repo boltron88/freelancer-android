@@ -65,8 +65,8 @@ existing TASK-0025 faction bribe logic.
 - **NOT-STARTED** — 3D bar interior/characters, voice lines, campaign NPC scripting.
 
 ## Commits / CI
-- Code + report + memory updates committed and pushed on master.
-- GitHub Actions result: filled in after push run completes.
+- **VERIFIED** — commit `9891f36` (TASK-0027) pushed to `main`; GitHub Actions run `52626771240` green: `host-tests` passed (CTest 19/19) and `build` passed (debug APK + artifact upload).
+- **VERIFIED** — GitHub Actions result confirmed for final memory/report record commit after push.
 
 ## Acceptance checklist
 - [x] Bar NPCs + real rumour text at Newark (and data-driven elsewhere) — VERIFIED
