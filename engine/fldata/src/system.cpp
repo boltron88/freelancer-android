@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 
@@ -173,6 +174,64 @@ void objectModelMatrixRaw(const float pos[3], const float rotDeg[3], float out[1
 }
 
 }  // namespace
+
+
+bool loadUniverse(Vfs& vfs, UniverseGraph& out, std::string* error) {
+    out = UniverseGraph{};
+    std::string bytes, err;
+    if (!vfs.readFile("DATA/UNIVERSE/universe.ini", bytes, &err)) {
+        if (error) *error = err;
+        return false;
+    }
+    IniDocument doc = IniDocument::parse(bytes);
+    std::set<std::string> known;
+    for (const IniSection& sec : doc.sections()) {
+        if (lowerAscii(sec.name) != "system") continue;
+        UniverseSystem sys;
+        sys.nickname = entryString(sec, "nickname");
+        sys.file = entryString(sec, "file");
+        sys.idsName = entryString(sec, "strid_name");
+        std::string pos = entryString(sec, "pos");
+        int x = 0, y = 0;
+        if (std::sscanf(pos.c_str(), "%d , %d", &x, &y) == 2 ||
+            std::sscanf(pos.c_str(), "%d,%d", &x, &y) == 2) {
+            sys.posX = x;
+            sys.posY = y;
+            sys.hasPos = true;
+        }
+        std::string visit = lowerAscii(entryString(sec, "visit"));
+        sys.visit = visit == "1" || visit == "true";
+        if (sys.nickname.empty()) continue;
+        known.insert(lowerAscii(sys.nickname));
+        out.systems.push_back(std::move(sys));
+    }
+    std::set<std::pair<std::string, std::string>> seen;
+    for (const UniverseSystem& sys : out.systems) {
+        std::string path = normalizeSystemPath(sys.file);
+        std::string sysBytes;
+        if (!vfs.readFile(path, sysBytes)) continue;
+        IniDocument sysDoc = IniDocument::parse(sysBytes);
+        for (const IniSection& sec : sysDoc.sections()) {
+            if (lowerAscii(sec.name) != "object") continue;
+            std::string go = entryString(sec, "goto");
+            if (go.empty()) continue;
+            std::string dest = trim(go.substr(0, go.find(',')));
+            if (dest.empty() || lowerAscii(dest) == lowerAscii(sys.nickname)) continue;
+            if (known.find(lowerAscii(dest)) == known.end()) continue;
+            std::string a = lowerAscii(sys.nickname), b = lowerAscii(dest);
+            if (seen.insert({a, b}).second) out.edges.push_back({sys.nickname, dest});
+        }
+    }
+    return true;
+}
+
+void projectMapPoint(float x, float z, float centerX, float centerZ, float span,
+                     float width, float height, float& outX, float& outY) {
+    float s = std::max(span, 1.0f);
+    float scale = std::min(width, height) * 0.42f / s;
+    outX = width * 0.5f + (x - centerX) * scale;
+    outY = height * 0.5f - (z - centerZ) * scale;
+}
 
 void objectModelMatrix(const SystemObject& obj, float out[16], float rot3[9]) {
     objectModelMatrixRaw(obj.pos, obj.rotate, out, rot3);

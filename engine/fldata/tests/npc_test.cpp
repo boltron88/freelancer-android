@@ -255,5 +255,37 @@ int main() {
         assert(line.find("1800") != std::string::npos);
         assert(line.find("1124") != std::string::npos);
     }
+    // Model facing matrix maps local -Z to travel direction for arbitrary headings,
+    // and stepped NPCs move along their forward vector (smooth turn per frame).
+    {
+        const fldata::npc::Vec3 dirs[] = {{0, 0, -1}, {1, 0, 0}, {0.6f, 0.2f, -0.8f}, {0, 1, 0}};
+        for (const auto& d : dirs) {
+            auto f = fldata::npc::normalize(d);
+            float model[16], rot[9];
+            fldata::npc::facingMatrices(f, model, rot);
+            float px = model[0] * 0 + model[4] * 0 + model[8] * -1;
+            float py = model[1] * 0 + model[5] * 0 + model[9] * -1;
+            float pz = model[2] * 0 + model[6] * 0 + model[10] * -1;
+            float dl = std::sqrt((px - f.x) * (px - f.x) + (py - f.y) * (py - f.y) + (pz - f.z) * (pz - f.z));
+            assert(dl < 1e-4f);
+            float rx = rot[0] * 0 + rot[1] * 0 + rot[2] * -1;
+            float ry = rot[3] * 0 + rot[4] * 0 + rot[5] * -1;
+            float rz = rot[6] * 0 + rot[7] * 0 + rot[8] * -1;
+            assert(std::fabs(rx - f.x) < 1e-4f && std::fabs(ry - f.y) < 1e-4f &&
+                   std::fabs(rz - f.z) < 1e-4f);
+        }
+        fldata::npc::Catalog c = makeCatalog();
+        fldata::npc::World w;
+        std::vector<std::vector<fldata::npc::Vec3>> routes = {{{0, 0, 0}, {2000, 0, 0}}};
+        fldata::npc::initWorld(w, c, routes, {});
+        fldata::npc::Vec3 before = w.npcs[0].pos;
+        fldata::npc::step(w, c, 1.0f / 60.0f, {0, 0, 0}, {0, 0, -1}, false);
+        fldata::npc::Vec3 delta = fldata::npc::sub(w.npcs[0].pos, before);
+        float dl = fldata::npc::length(delta);
+        assert(dl > 0.0f);
+        fldata::npc::Vec3 moveDir = fldata::npc::scale(delta, 1.0f / dl);
+        float align = fldata::npc::dot(moveDir, w.npcs[0].forward);
+        assert(align > 0.9999f);
+    }
     return 0;
 }

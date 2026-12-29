@@ -62,7 +62,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private TextView overlay;
     private Button importButton;
     private TargetMarkerView markerView;
+    private MapView mapView;
     private Button targetButton;
+    private Button mapButton;
     private Button dockButton;
     private Button fireButton;
     private Button audioMuteButton;
@@ -125,9 +127,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 fireButton.setEnabled(phase == 0);
             }
             if (markerView != null) markerView.setData(nativeGetTargetScreen());
+            if (mapView != null && mapView.getVisibility() == View.VISIBLE) mapView.refresh();
             updateAudioButtons();
             if (basePanel != null) {
                 boolean docked = phase == 2;
+                if (docked && mapView != null && mapView.getVisibility() == View.VISIBLE) hideMap();
                 basePanel.setVisibility(docked ? View.VISIBLE : View.GONE);
                 overlay.setVisibility(docked ? View.GONE : View.VISIBLE);
                 if (actionBar != null) actionBar.setVisibility(docked ? View.GONE : View.VISIBLE);
@@ -310,6 +314,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 nativePlayUiSound();
                 nativeCycleTarget();
             });
+            mapButton = new Button(this);
+            mapButton.setText("MAP");
+            mapButton.setOnClickListener(v -> {
+                nativePlayUiSound();
+                showMap();
+            });
             dockButton = new Button(this);
             dockButton.setText("DOCK");
             dockButton.setOnClickListener(v -> {
@@ -320,6 +330,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             });
             actionBar.addView(fireButton);
             actionBar.addView(targetButton);
+            actionBar.addView(mapButton);
             actionBar.addView(dockButton);
             LinearLayout audioRow = new LinearLayout(this);
             audioRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -442,6 +453,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             basePanel.addView(launchButton);
             basePanel.setVisibility(View.GONE);
             root.addView(basePanel, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+
+            mapView = new MapView(this);
+            mapView.setVisibility(View.GONE);
+            mapView.setOnCloseListener(this::hideMap);
+            root.addView(mapView, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -1051,6 +1069,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSurfaceCreated(Surface surface, int width, int height);
     private static native void nativeSurfaceChanged(int width, int height);
     private static native void nativeSurfaceDestroyed();
+    private void showMap() {
+        if (mapView == null) return;
+        mapView.setVisibility(View.VISIBLE);
+        mapView.refreshReset();
+        nativeSetMapOpen(true);
+    }
+
+    private void hideMap() {
+        if (mapView == null) return;
+        mapView.setVisibility(View.GONE);
+        nativeSetMapOpen(false);
+    }
+
     private static native String nativeGetGpuInfo();
     private static native String nativeGetSceneInfo();
     private static native long nativeGetFrameCount();
@@ -1058,6 +1089,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSetInput(float steerX, float steerY, float throttle);
     private static native String nativeGetFlightInfo();
     private static native String nativeGetCombatInfo();
+    private static native void nativeSetMapOpen(boolean open);
+    public static native String nativeGetMapData(int mode);
+    public static native void nativeMapSetTarget(int index);
     private static native void nativeSetFire(boolean held);
     private static native void nativeCycleTarget();
     private static native void nativeRequestDock();
@@ -1071,7 +1105,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native float nativeGetAudioVolume();
     private static native void nativeSetAudioMuted(boolean muted);
     private static native void nativeSetAudioVolume(float volume);
-    private static native void nativePlayUiSound();
+    public static native void nativePlayUiSound();
     private static native String nativeGetTargetInfo();
     private static native String nativeGetBaseInfo();
     private static native int nativeGetDockPhase();

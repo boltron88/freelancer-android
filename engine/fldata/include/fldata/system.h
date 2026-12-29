@@ -60,6 +60,33 @@ bool findSystemFile(Vfs& vfs, const std::string& nickname, std::string& outPath,
 bool loadSystem(Vfs& vfs, const std::string& nickname, SystemDefinition& out,
                 std::string* error = nullptr);
 
+struct UniverseSystem {
+    std::string nickname;
+    std::string file;
+    std::string idsName;
+    int posX = 0, posY = 0;
+    bool hasPos = false;
+    bool visit = false;
+};
+
+struct UniverseEdge {
+    std::string from, to;
+};
+
+struct UniverseGraph {
+    std::vector<UniverseSystem> systems;
+    std::vector<UniverseEdge> edges;
+};
+
+// Parses universe.ini system list/positions and jump-gate destinations from
+// each system file. System names are resolved by the caller.
+bool loadUniverse(Vfs& vfs, UniverseGraph& out, std::string* error = nullptr);
+
+// Projects a world x/z point into a width x height map canvas centered at
+// (centerX, centerZ) with the given half-span.
+void projectMapPoint(float x, float z, float centerX, float centerZ, float span,
+                     float width, float height, float& outX, float& outY);
+
 // Column-major 4x4 model matrix: T(pos) * Ry(rot.y) * Rx(rot.x) * Rz(rot.z),
 // angles in degrees. Also writes the upper-left 3x3 rotation (row-major) to
 // rot3 if non-null.

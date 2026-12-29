@@ -24,6 +24,23 @@ Vec3 normalize(const Vec3& a) {
     return scale(a, 1.0f / len);
 }
 
+void facingMatrices(const Vec3& forward, float model[16], float rot[9]) {
+    Vec3 f = normalize(forward);
+    Vec3 right = normalize(Vec3{-f.z, 0.0f, f.x});
+    if (std::fabs(f.y) > 0.99f) right = {1.0f, 0.0f, 0.0f};
+    Vec3 up{right.y * f.z - right.z * f.y, right.z * f.x - right.x * f.z,
+            right.x * f.y - right.y * f.x};
+    for (int i = 0; i < 16; ++i) model[i] = 0.0f;
+    model[0] = right.x; model[1] = right.y; model[2] = right.z;
+    model[4] = up.x;    model[5] = up.y;    model[6] = up.z;
+    model[8] = -f.x;    model[9] = -f.y;    model[10] = -f.z;
+    model[15] = 1.0f;
+    // Row-major inverse/transpose layout used for normal and center rotation.
+    rot[0] = right.x; rot[1] = up.x; rot[2] = -f.x;
+    rot[3] = right.y; rot[4] = up.y; rot[5] = -f.y;
+    rot[6] = right.z; rot[7] = up.z; rot[8] = -f.z;
+}
+
 namespace {
 
 std::string lower(std::string s) {

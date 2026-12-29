@@ -65,6 +65,12 @@ fldata::flight::State g_flight;
 fldata::docking::State g_dock;
 int g_targetIndex = -1;
 std::atomic<bool> g_cmdTarget{false};
+std::atomic<bool> g_mapOpen{false};
+std::atomic<int> g_mapTargetRequest{-1};
+std::mutex g_mapMutex;
+std::string g_mapSystemSnapshot;
+std::string g_mapUniverseSnapshot;
+std::string g_mapCurrentNick;
 std::atomic<bool> g_cmdDock{false};
 std::atomic<bool> g_cmdLaunch{false};
 std::atomic<bool> g_cmdJump{false};
@@ -892,6 +898,65 @@ std::string resolveNickname(const std::string& nickname) {
     auto it = g_nickNameIds.find(lowerAscii(nickname));
     if (it == g_nickNameIds.end()) return nickname;
     return g_nameResolver.resolveName(it->second, nickname);
+}
+
+std::string sanitizeMapField(std::string text) {
+    for (char& c : text) {
+        if (c == '|' || c == '\n' || c == '\r') c = ' ';
+    }
+    return text;
+}
+
+void buildUniverseMapSnapshot(fldata::Vfs& vfs) {
+    fldata::UniverseGraph graph;
+    std::string err;
+    if (!fldata::loadUniverse(vfs, graph, &err)) {
+        LOGE("map: universe unavailable (%s)", err.c_str());
+        return;
+    }
+    std::string out;
+    for (const auto& sys : graph.systems) {
+        if (!sys.hasPos) continue;
+        out += "S|" + sanitizeMapField(sys.nickname) + "|" +
+               sanitizeMapField(resolveNickname(sys.nickname)) + "|" +
+               std::to_string(sys.posX) + "|" + std::to_string(sys.posY) + "\n";
+    }
+    for (const auto& edge : graph.edges) {
+        out += "E|" + sanitizeMapField(edge.from) + "|" + sanitizeMapField(edge.to) + "\n";
+    }
+    std::lock_guard<std::mutex> lock(g_mapMutex);
+    g_mapUniverseSnapshot = std::move(out);
+}
+
+std::string buildSystemMapSnapshot(const Renderer& r, const std::string& activeSystemNick) {
+    float fwd[3] = {0, 0, -1};
+    float px = 0.0f, pz = 0.0f;
+    {
+        std::lock_guard<std::mutex> lock(g_flightMutex);
+        fldata::flight::forward(g_flight, fwd);
+        px = g_flight.pos[0];
+        pz = g_flight.pos[2];
+    }
+    std::string out = "S|" + sanitizeMapField(activeSystemNick) + "|" +
+                      sanitizeMapField(resolveNickname(activeSystemNick)) + "|";
+    out += std::to_string(px) + "|" + std::to_string(pz) + "|";
+    out += std::to_string(fwd[0]) + "|" + std::to_string(fwd[2]) + "\n";
+    for (size_t i = 0; i < r.systemObjects.size(); ++i) {
+        const auto& o = r.systemObjects[i];
+        if (o.isTradelaneRing) continue;
+        const char* type = "other";
+        if (o.isJumpGate) type = "jump_gate";
+        else if (o.isJumpHole) type = "jump_hole";
+        else if (o.isTradelaneRing) type = "tradelane";
+        else if (o.archetypeType == "PLANET") type = "planet";
+        else if (o.archetypeType == "STATION" || o.dockable) type = "station";
+        else if (o.archetypeType == "SUN") type = "star";
+        std::string name = resolveResourceName(o.idsName, resolveNickname(o.nickname));
+        out += "O|" + std::to_string(i) + "|" + type + "|" +
+               std::to_string(o.pos[0]) + "|" + std::to_string(o.pos[2]) + "|" +
+               sanitizeMapField(name) + "\n";
+    }
+    return out;
 }
 
 std::string resolveCommodityDisplay(int idsName, const std::string& nickname) {
@@ -2620,25 +2685,9 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
             float fl = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
             if (fl < 1e-5f) { f[0] = 0; f[1] = 0; f[2] = -1; fl = 1; }
             for (float& c : f) c /= fl;
-            float up[3] = {0, 1, 0};
-            float right[3] = {f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]};
-            float rl = std::sqrt(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
-            if (rl < 1e-4f) { right[0] = 1; right[1] = 0; right[2] = 0; rl = 1; }
-            for (float& c : right) c /= rl;
-            float up2[3] = {right[1] * f[2] - right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1] - right[1] * f[0]};
             int type = std::max(0, std::min(1, n.typeIndex));
             const float* mc = r.npcModelCenter[type];
-            for (int a = 0; a < 3; ++a) {
-                ni.rot[a * 3 + 0] = right[a];
-                ni.rot[a * 3 + 1] = up2[a];
-                ni.rot[a * 3 + 2] = -f[a];
-            }
-            for (int a = 0; a < 3; ++a) {
-                ni.model[a * 4 + 0] = ni.rot[a * 3 + 0];
-                ni.model[a * 4 + 1] = ni.rot[a * 3 + 1];
-                ni.model[a * 4 + 2] = ni.rot[a * 3 + 2];
-                ni.model[a * 4 + 3] = 0.0f;
-            }
+            fldata::npc::facingMatrices({f[0], f[1], f[2]}, ni.model, ni.rot);
             float rc[3];
             for (int a = 0; a < 3; ++a) {
                 rc[a] = ni.rot[a * 3 + 0] * mc[0] + ni.rot[a * 3 + 1] * mc[1] + ni.rot[a * 3 + 2] * mc[2];
@@ -3529,6 +3578,7 @@ void renderThread(ANativeWindow* window) {
                 setSceneInfo("Error: no imported Freelancer data");
             } else {
                 initResourceNames(*sceneVfs);
+                buildUniverseMapSnapshot(*sceneVfs);
                 activeModelPath = modelPath;
                 activeMaterialPath = materialPath;
                 sceneAssets = std::make_unique<AssetStore>(r, *sceneVfs);
@@ -3638,6 +3688,10 @@ void renderThread(ANativeWindow* window) {
                                             ? cand[0]
                                             : cand[(static_cast<size_t>(it - cand.begin()) + 1) % cand.size()];
                     }
+                }
+                int mapTarget = g_mapTargetRequest.exchange(-1);
+                if (mapTarget >= 0 && mapTarget < static_cast<int>(r.systemObjects.size())) {
+                    g_targetIndex = mapTarget;
                 }
                 bool laneActive = g_tradelane.phase != fldata::tradelane::Phase::Idle;
                 if (g_cmdTradelane.exchange(false)) {
@@ -3922,6 +3976,12 @@ void renderThread(ANativeWindow* window) {
                 }
             }
             syncTradeState(r, activeSystemNick, sceneVfs.get(), periodicSave);
+            if (g_mapOpen.load() && !activeSystemNick.empty()) {
+                std::string snapshot = buildSystemMapSnapshot(r, activeSystemNick);
+                std::lock_guard<std::mutex> lock(g_mapMutex);
+                g_mapCurrentNick = activeSystemNick;
+                g_mapSystemSnapshot = std::move(snapshot);
+            }
             if (g_shipReloadRequested && sceneVfs && sceneAssets) {
                 g_shipReloadRequested = false;
                 std::string newModel = g_shipReloadModelPath;
@@ -4508,4 +4568,28 @@ Java_com_freelancer_android_MainActivity_nativeGetTargetScreen(JNIEnv* env, jcla
     jfloatArray out = env->NewFloatArray(5);
     if (out) env->SetFloatArrayRegion(out, 0, 5, values);
     return out;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetMapOpen(JNIEnv*, jclass, jboolean open) {
+    g_mapOpen.store(open == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetMapData(JNIEnv* env, jclass, jint mode) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_mapMutex);
+        if (mode == 0) {
+            text = g_mapSystemSnapshot;
+        } else if (!g_mapUniverseSnapshot.empty()) {
+            text = "U|" + g_mapCurrentNick + "\n" + g_mapUniverseSnapshot;
+        }
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeMapSetTarget(JNIEnv*, jclass, jint index) {
+    g_mapTargetRequest.store(index);
 }

@@ -92,8 +92,13 @@ commodities, factions, missions) with verified/total per category.
        restored, lifecycle mid-transit safely cancels/reloads VERIFIED on
        SM-S908E (`reports/SESSION-0016.md`); full docking path animation,
        formations, autopilot, landing, lane disruption/NPC traffic, other
-       systems' lanes, other jump gates/holes, nav maps, waypoints,
-       scanning, tractor, loot, jettison NOT-STARTED)
+       systems' lanes, other jump gates/holes, waypoints, scanning,
+       tractor, loot, jettison NOT-STARTED; TASK-0024 nav maps VERIFIED:
+       system map with real object/system names and pan/tap-to-target,
+       universe map with 53 real system names and 178 jump connections,
+       singleton overlay; pinch zoom IMPLEMENTED-UNVERIFIED on physical
+       multi-touch; route autopilot, visited persistence and reputation
+       colours out of scope; see `reports/SESSION-0024.md`)
 
 ## Combat & damage
 - [ ] Guns/turrets, missiles, torpedoes, mines, countermeasures,
@@ -109,8 +114,10 @@ commodities, factions, missions) with verified/total per category.
       faction reputation + bribes, level/net-worth, statistics,
       news/rumours, wreck salvage, mining
       (TASK-0017 Li01 slice VERIFIED: 3 Liberty patrol NPCs on 2 circular
-      routes with obstacle avoidance; other systems/patrol traffic,
-      traders and faction logic NOT-STARTED)
+      routes with obstacle avoidance; TASK-0024 NPC facing travel direction
+      VERIFIED by `npc_test` orientation/turn-angle checks and device flight
+      regression; other systems/patrol traffic, traders and faction logic
+      NOT-STARTED)
 
 ## Bases & economy (T2)
 - [ ] Bar/ship/equipment/commodity rooms, NPC dialogue, job board,

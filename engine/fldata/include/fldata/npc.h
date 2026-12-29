@@ -140,6 +140,8 @@ struct World {
     std::vector<std::string> events;
 };
 
+// Builds the render transform for a ship model that faces -Z in local space.
+void facingMatrices(const Vec3& forward, float model[16], float rot[9]);
 void initWorld(World& world, const Catalog& catalog,
                const std::vector<std::vector<Vec3>>& routes,
                const std::vector<Obstacle>& obstacles);

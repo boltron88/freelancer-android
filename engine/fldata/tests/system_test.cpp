@@ -26,9 +26,20 @@ int main() {
         "[System]\n"
         "nickname = Li01\n"
         "file = Systems\\Li01\\Li01.ini\n"
+        "pos = 7, 8\n"
+        "strid_name = 196609\n"
+        "visit = 1\n"
         "[System]\n"
         "nickname = Other\n"
-        "file = Universe\\Systems\\Other\\Other.ini\n");
+        "file = Universe\\Systems\\Other\\Other.ini\n"
+        "pos = 3, 4\n"
+        "strid_name = 196610\n");
+    writeFile(root / "DATA/UNIVERSE/SYSTEMS/OTHER/Other.ini",
+        "[Object]\n"
+        "nickname = gate_back\n"
+        "pos = 0, 0, 0\n"
+        "Archetype = gate_a\n"
+        "goto = Li01, Li01_to_Other, gate_tunnel\n");
     writeFile(root / "DATA/UNIVERSE/SYSTEMS/LI01/Li01.ini",
         "[Object]\n"
         "nickname = st1\n"
@@ -138,6 +149,29 @@ int main() {
     assert(std::fabs(pz - 29.0f) < 1e-3f);
     assert(std::fabs(r3[2] - 1.0f) < 1e-4f);  // yaw 90: +X -> -Z
     assert(std::fabs(r3[6] + 1.0f) < 1e-4f);  // +X -> -Z
+
+    // Universe map graph + file-format names/positions.
+    fldata::UniverseGraph graph;
+    assert(fldata::loadUniverse(vfs, graph, &err));
+    assert(graph.systems.size() == 2);
+    assert(graph.systems[0].nickname == "Li01");
+    assert(graph.systems[0].posX == 7 && graph.systems[0].posY == 8);
+    assert(graph.systems[0].hasPos && graph.systems[0].visit);
+    assert(graph.systems[0].idsName == "196609");
+    assert(graph.systems[1].nickname == "Other" && !graph.systems[1].visit);
+    assert(graph.edges.size() == 2);
+    assert(graph.edges[0].from == "Li01" && graph.edges[0].to == "Other");
+    assert(graph.edges[1].from == "Other" && graph.edges[1].to == "Li01");
+
+    // Map projection: center -> canvas center, +x right, +z up, fits bounds.
+    float mx = 0, my = 0;
+    fldata::projectMapPoint(100, 200, 100, 200, 1000, 800, 600, mx, my);
+    assert(std::fabs(mx - 400.0f) < 1e-3f && std::fabs(my - 300.0f) < 1e-3f);
+    fldata::projectMapPoint(1100, 200, 100, 200, 1000, 800, 600, mx, my);
+    assert(mx > 400.0f && std::fabs(my - 300.0f) < 1e-3f);
+    fldata::projectMapPoint(100, 1200, 100, 200, 1000, 800, 600, mx, my);
+    assert(my < 300.0f && std::fabs(mx - 400.0f) < 1e-3f);
+    assert(mx >= 0.0f && mx <= 800.0f && my >= 0.0f && my <= 600.0f);
 
     fs::remove_all(root);
     std::cout << "system_test passed\n";
