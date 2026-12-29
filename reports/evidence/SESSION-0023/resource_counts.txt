@@ -1,0 +1,15 @@
+libraries=7 names=13121 infocards=5307 warnings=0
+library resources.dll
+library InfoCards.dll
+library MiscText.dll
+library NameResources.dll
+library EquipResources.dll
+library OfferBribeResources.dll
+library MiscTextInfo2.dll
+sample 196768 = Battleship Missouri
+sample 196609 = New York
+commodities ids_name 0/0 ids_info 0/0 (fields absent) name_match 40/40
+system_objects ids_name 2886/2891 ids_info 2648/2748
+bases ids_name 261/261 ids_info 257/258
+ships ids_name 69/69 ids_info 68/69
+equipment ids_name 655/655 ids_info 655/655

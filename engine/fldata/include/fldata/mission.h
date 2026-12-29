@@ -27,6 +27,7 @@ struct RewardRow {
 
 struct KillableSolar {
     std::string nickname;
+    int stringId = 0;   // OfferBribeResources display-name slot (329680 + stringId)
     float difficulty = 0.0f;
 };
 

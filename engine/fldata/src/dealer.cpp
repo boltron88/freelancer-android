@@ -150,6 +150,8 @@ bool resolveGun(const IniDocument& weaponDoc, const IniDocument& weaponGoodDoc,
     if (!good || !getInt(good, "price", price)) return false;
     out.kind = EquipOffer::Kind::Gun;
     out.nickname = std::string(nick);
+    getInt(good, "ids_name", out.idsName);
+    getInt(good, "ids_info", out.idsInfo);
     out.price = price;
     out.gun = w;
     out.slot = getString(gun, "hp_gun_type");
@@ -165,6 +167,8 @@ bool resolveShieldOffer(const IniDocument& shieldDoc, const IniDocument& shieldG
     if (!good || !getInt(good, "price", price)) return false;
     out.kind = EquipOffer::Kind::Shield;
     out.nickname = std::string(nick);
+    getInt(good, "ids_name", out.idsName);
+    getInt(good, "ids_info", out.idsInfo);
     out.price = price;
     out.shield = sh;
     return true;
@@ -205,6 +209,8 @@ bool loadShipOffers(Vfs& vfs, const std::string& base, std::vector<ShipOffer>& o
         ShipOffer offer;
         offer.package = pkg;
         offer.shipNick = shipNick;
+        getInt(ship, "ids_name", offer.idsName);
+        getInt(ship, "ids_info", offer.idsInfo);
         offer.modelPath = getString(ship, "DA_archetype");
         offer.materialLib = getString(ship, "material_library");
         offer.price = priceFromDocs(goodsDocs, hull);
@@ -239,6 +245,8 @@ bool loadShipByNick(Vfs& vfs, const std::string& shipNick, ShipOffer& out,
         if (error) *error = "missing shiparch entry " + shipNick;
         return false;
     }
+    getInt(ship, "ids_name", out.idsName);
+    getInt(ship, "ids_info", out.idsInfo);
     out.modelPath = getString(ship, "DA_archetype");
     out.materialLib = getString(ship, "material_library");
     if (out.modelPath.empty() || !getInt(ship, "hold_size", out.holdSize) ||

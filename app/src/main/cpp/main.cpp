@@ -13,6 +13,7 @@
 #include "fldata/jump.h"
 #include "fldata/material.h"
 #include "fldata/npc.h"
+#include "fldata/resource.h"
 #include "fldata/system.h"
 #include "fldata/tradelane.h"
 #include "fldata/trade.h"
@@ -809,6 +810,146 @@ struct PushConstants {
 std::string lowerAscii(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
+}
+
+fldata::resource::NameResolver g_nameResolver;
+std::unordered_map<std::string, int> g_nickNameIds;
+std::unordered_map<std::string, int> g_solarNameIds;
+std::mutex g_namesMutex;
+
+void rememberNickLocked(const std::string& nick, int ids) {
+    if (!nick.empty() && ids > 0) g_nickNameIds[lowerAscii(nick)] = ids;
+}
+
+// Loads DLL string tables once per imported game root. Never executes DLL code.
+void initResourceNames(fldata::Vfs& vfs) {
+    const auto namesStart = std::chrono::steady_clock::now();
+    fldata::resource::NameResolver loaded;
+    std::string err;
+    bool ok = fldata::resource::loadNameResolver(vfs, loaded, &err);
+    if (!ok) LOGE("names: %s (nickname fallback active)", err.c_str());
+    int sysTotal = 0, sysResolved = 0, baseTotal = 0, baseResolved = 0;
+    std::unordered_map<std::string, int> nicks;
+    std::string bytes;
+    if (vfs.readFile("DATA/UNIVERSE/universe.ini", bytes)) {
+        fldata::IniDocument doc = fldata::IniDocument::parse(bytes);
+        for (const auto& sec : doc.sections()) {
+            std::string sn = lowerAscii(sec.name);
+            if (sn != "system" && sn != "base") continue;
+            std::string nick;
+            long long ids = 0;
+            for (const auto& e : sec.entries) {
+                std::string k = lowerAscii(e.key);
+                if (k == "nickname") nick = e.value;
+                else if (k == "strid_name") ids = std::strtoll(e.value.c_str(), nullptr, 10);
+            }
+            if (nick.empty()) continue;
+            bool resolved = ids > 0 && loaded.names.find(static_cast<int>(ids)) != loaded.names.end();
+            if (sn == "system") {
+                ++sysTotal;
+                if (resolved) ++sysResolved;
+            } else {
+                ++baseTotal;
+                if (resolved) ++baseResolved;
+            }
+            if (ids > 0) nicks[lowerAscii(nick)] = static_cast<int>(ids);
+        }
+    }
+    // KillableSolar.string_id indexes OfferBribeResources (DLL #5) at 329680+slot.
+    std::unordered_map<std::string, int> solarNicks;
+    std::string killBytes;
+    if (vfs.readFile("DATA/RANDOMMISSIONS/killablesolars.ini", killBytes)) {
+        for (const auto& ks : fldata::mission::parseKillableSolars(killBytes)) {
+            if (!ks.nickname.empty() && ks.stringId > 0)
+                solarNicks[lowerAscii(ks.nickname)] = 329680 + ks.stringId;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_namesMutex);
+        g_nameResolver = std::move(loaded);
+        g_nickNameIds = std::move(nicks);
+        g_solarNameIds = std::move(solarNicks);
+    }
+    long long loadMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - namesStart)
+                           .count();
+    LOGI("names: libraries=%zu names=%zu infocards=%zu warnings=%zu load_ms=%lld | systems %d/%d bases %d/%d",
+         g_nameResolver.libraries.size(), g_nameResolver.names.size(),
+         g_nameResolver.infocards.size(), g_nameResolver.warnings.size(), loadMs,
+         sysResolved, sysTotal, baseResolved, baseTotal);
+}
+
+std::string resolveResourceName(int ids, const std::string& fallback) {
+    if (ids <= 0) return fallback;
+    std::lock_guard<std::mutex> lock(g_namesMutex);
+    auto it = g_nameResolver.names.find(ids);
+    if (it != g_nameResolver.names.end()) return it->second;
+    return fallback.empty() ? std::to_string(ids) : fallback;
+}
+
+std::string resolveNickname(const std::string& nickname) {
+    std::lock_guard<std::mutex> lock(g_namesMutex);
+    auto it = g_nickNameIds.find(lowerAscii(nickname));
+    if (it == g_nickNameIds.end()) return nickname;
+    return g_nameResolver.resolveName(it->second, nickname);
+}
+
+std::string resolveCommodityDisplay(int idsName, const std::string& nickname) {
+    if (idsName > 0) return resolveResourceName(idsName, nickname);
+    std::lock_guard<std::mutex> lock(g_namesMutex);
+    std::string resolved = fldata::resource::resolveCommodityName(g_nameResolver, nickname);
+    if (!resolved.empty()) return resolved;
+    return nickname.empty() ? std::to_string(idsName) : nickname;
+}
+
+// Replaces known nickname tokens (systems/bases/objects) with localized names.
+std::string localizeNicknames(const std::string& text) {
+    std::lock_guard<std::mutex> lock(g_namesMutex);
+    if (g_nickNameIds.empty() && g_solarNameIds.empty()) return text;
+    std::string out;
+    out.reserve(text.size());
+    size_t i = 0;
+    while (i < text.size()) {
+        unsigned char c = static_cast<unsigned char>(text[i]);
+        if ((c == 'r' || c == 'R') && i + 2 < text.size() &&
+            (text[i + 1] == 'm' || text[i + 1] == 'M') && text[i + 2] == '_' &&
+            (i == 0 || (!std::isalnum(static_cast<unsigned char>(text[i - 1])) &&
+                        text[i - 1] != '_'))) {
+            size_t end = i + 3;
+            while (end < text.size() &&
+                   (std::isalnum(static_cast<unsigned char>(text[end])) ||
+                    text[end] == '_' || text[end] == '-'))
+                ++end;
+            std::string tok = text.substr(i, end - i);
+            auto it = g_solarNameIds.find(lowerAscii(tok));
+            if (it != g_solarNameIds.end()) {
+                std::string name = g_nameResolver.resolveName(it->second, tok);
+                out += name.empty() ? tok : name;
+                i = end;
+                continue;
+            }
+        }
+        if (std::isalnum(c) || c == '_') {
+            size_t start = i;
+            while (i < text.size()) {
+                unsigned char d = static_cast<unsigned char>(text[i]);
+                if (!std::isalnum(d) && d != '_') break;
+                ++i;
+            }
+            std::string token = text.substr(start, i - start);
+            auto it = g_nickNameIds.find(lowerAscii(token));
+            if (it != g_nickNameIds.end()) {
+                std::string name = g_nameResolver.resolveName(it->second, token);
+                out += name.empty() ? token : name;
+            } else {
+                out += token;
+            }
+        } else {
+            out.push_back(text[i]);
+            ++i;
+        }
+    }
+    return out;
 }
 
 void decodeDxtColor(uint16_t c, uint8_t out[3]) {
@@ -1914,6 +2055,11 @@ bool loadScene(Renderer& r, fldata::Vfs& vfs, AssetStore& assets,
             info.radius = inst.radius;
             info.solarRadius = obj.solarRadius;
             infoByNickname[info.nickname] = static_cast<int>(r.systemObjects.size());
+            {
+                std::lock_guard<std::mutex> lock(g_namesMutex);
+                rememberNickLocked(info.nickname, info.idsName);
+                if (!info.base.empty()) rememberNickLocked(info.base, info.idsName);
+            }
             r.systemObjects.push_back(info);
             systemTrisLoaded += lm.stats.tris;
             ++loadedObjects;
@@ -2303,22 +2449,25 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         }
         ++flightInfoTick;
         if (flightInfoTick % 20 == 0) {
-            const char* nearName = "none";
+            std::string nearName = "none";
+            int nearIds = 0;
             float nearDist = -1.0f;
             for (const SystemObjectInfo& o : r.systemObjects) {
                 float dx = o.pos[0] - st.pos[0], dy = o.pos[1] - st.pos[1], dz = o.pos[2] - st.pos[2];
                 float d = std::sqrt(dx * dx + dy * dy + dz * dz);
                 if (d < nearDist || nearDist < 0.0f) {
                     nearDist = d;
-                    nearName = o.nickname.c_str();
+                    nearName = o.nickname;
+                    nearIds = o.idsName;
                 }
             }
+            nearName = resolveResourceName(nearIds, nearName);
             int npcAlive = fldata::npc::aliveNpcCount(g_npcWorld);
             char fi[512];
             std::snprintf(fi, sizeof(fi),
                           "Flight: speed=%.0f m/s pos=(%.0f, %.0f, %.0f) yaw=%.2f pitch=%.2f roll=%.2f | nearest %s %.0f m | fps=%.0f draws=%u tris=%u | combat HULL=%.0f SHIELD=%.0f NPCs=%d kills=%d",
                           st.speed, st.pos[0], st.pos[1], st.pos[2], st.yaw, st.pitch, st.roll,
-                          nearName, nearDist < 0.0f ? 0.0f : nearDist, hudFps,
+                          nearName.c_str(), nearDist < 0.0f ? 0.0f : nearDist, hudFps,
                           r.drawnCalls, r.drawnTris, g_npcWorld.playerHull, g_npcWorld.playerShield,
                           npcAlive, g_npcWorld.npcKills);
             char ci[256];
@@ -2329,22 +2478,24 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                           npcAlive, g_npcWorld.npcKills, g_npcWorld.npcRespawns,
                           g_npcWorld.playerShots, g_npcWorld.npcShots,
                           g_npcWorld.playerHits, g_npcWorld.npcHits);
-            std::string missionLine = "MISSION: none (job board at Manhattan)";
+            std::string missionLine = "MISSION: none (job board at " +
+                                      resolveNickname("Li01_08_base") + ")";
             {
                 std::lock_guard<std::mutex> lock(g_tradeMutex);
                 const auto& m = g_playerState.mission;
                 std::ostringstream ms;
                 if (m.active) {
-                    ms << "MISSION: " << m.title << " | target=" << m.targetName
+                    ms << "MISSION: " << localizeNicknames(m.title)
+                       << " | target=" << localizeNicknames(m.targetName)
                        << " | progress=" << m.progress << "/" << m.targetCount;
                     if (m.kind == fldata::mission::Courier) {
-                        ms << " | dock at " << m.targetBase;
+                        ms << " | dock at " << localizeNicknames(m.targetBase);
                     } else {
-                        ms << " | marked NPC=TARGET:" << m.targetName;
+                        ms << " | marked NPC=TARGET:" << localizeNicknames(m.targetName);
                     }
                     ms << " | reward=$" << m.reward;
                 }
-                if (!g_missionNotice.empty()) ms << " || " << g_missionNotice;
+                if (!g_missionNotice.empty()) ms << " || " << localizeNicknames(g_missionNotice);
                 if (!ms.str().empty()) missionLine = ms.str();
             }
             std::lock_guard<std::mutex> lock(g_infoMutex);
@@ -2423,12 +2574,16 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                                   canEnter ? "YES" : "NO");
                     laneExtra = lbuf;
                 }
+                const std::string fallbackName = o.nickname;
+                const std::string displayName = resolveResourceName(o.idsName, fallbackName);
+                const std::string baseName =
+                    o.base.empty() ? "(none)" : resolveNickname(o.base);
                 std::snprintf(tbuf, sizeof(tbuf),
                               "Target: %s [%s/%s] base=%s ids_name=%d dockable=%s range=%.0f m "
                               "hull=%.0f m inDockRange=%s (<=%.0f m) inJumpRange=%s (<=%.0f m) | "
                               "phase=%s | Jumpable: %s%s%s",
-                              o.nickname.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
-                              o.base.empty() ? "(none)" : o.base.c_str(), o.idsName,
+                              displayName.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
+                              baseName.c_str(), o.idsName,
                               o.dockable ? "YES" : "NO", dist, surface, inRange ? "YES" : "NO",
                               kDockSurfaceRange, inJumpRange ? "YES" : "NO", fldata::jump::kJumpRange,
                               fldata::docking::phaseName(dockSnap.phase),
@@ -2437,11 +2592,10 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                 if (dockSnap.phase == fldata::docking::Phase::Docked) {
                     char bbuf[512];
                     std::snprintf(bbuf, sizeof(bbuf),
-                                  "BASE: %s\nStation: %s\nArchetype: %s (%s)\nids_name: %d\n\n"
+                                  "BASE: %s\nStation: %s (%s)\nArchetype: %s (%s)\nids_name: %d\n\n"
                                   "Commodity dealer below. Tap LAUNCH to return to space.",
-                                  o.base.empty() ? o.nickname.c_str() : o.base.c_str(),
-                                  o.nickname.c_str(), o.archetype.c_str(), o.archetypeType.c_str(),
-                                  o.idsName);
+                                  displayName.c_str(), displayName.c_str(), o.nickname.c_str(),
+                                  o.archetype.c_str(), o.archetypeType.c_str(), o.idsName);
                     baseInfo = bbuf;
                 }
             } else {
@@ -3247,7 +3401,8 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
             missionDirty = true;
             ++g_missionVersion;
         } else {
-            g_missionNotice = "Job board is only available while docked at Manhattan";
+            g_missionNotice = "Job board is only available while docked at " +
+                              resolveNickname("Li01_08_base");
             ++g_missionVersion;
         }
     }
@@ -3373,6 +3528,7 @@ void renderThread(ANativeWindow* window) {
             if (sceneVfs->empty()) {
                 setSceneInfo("Error: no imported Freelancer data");
             } else {
+                initResourceNames(*sceneVfs);
                 activeModelPath = modelPath;
                 activeMaterialPath = materialPath;
                 sceneAssets = std::make_unique<AssetStore>(r, *sceneVfs);
@@ -4120,7 +4276,8 @@ Java_com_freelancer_android_MainActivity_nativeGetMarketData(JNIEnv* env, jclass
             for (size_t i = 0; i < g_market.size(); ++i) {
                 const auto& c = g_market[i];
                 if (i) ss << "\n";
-                ss << i << "|" << c.nickname << "|" << c.nameId << "|" << c.price << "|"
+                ss << i << "|" << resolveCommodityDisplay(c.idsName, c.nickname) << "|"
+                   << c.nickname << "|" << c.price << "|"
                    << (c.baseSells ? 1 : 0) << "|" << (c.baseBuys ? 1 : 0) << "|"
                    << fldata::trade::cargoQty(g_playerState, c.nickname);
             }
@@ -4146,10 +4303,11 @@ Java_com_freelancer_android_MainActivity_nativeTrade(JNIEnv* env, jclass, jint i
             if (r.error == fldata::trade::TradeError::None) {
                 bool saved = savePlayerStateLocked();
                 std::ostringstream ss;
+                const std::string goodName = resolveCommodityDisplay(c.idsName, c.nickname);
                 if (buyGoods) {
-                    ss << "Bought " << r.qty << " " << c.nickname << " for $" << (-r.delta);
+                    ss << "Bought " << r.qty << " " << goodName << " for $" << (-r.delta);
                 } else {
-                    ss << "Sold " << r.qty << " " << c.nickname << " for $" << r.delta;
+                    ss << "Sold " << r.qty << " " << goodName << " for $" << r.delta;
                 }
                 if (!saved) ss << " (save failed)";
                 message = ss.str();
@@ -4175,23 +4333,24 @@ Java_com_freelancer_android_MainActivity_nativeGetMissionSummary(JNIEnv* env, jc
     {
         std::lock_guard<std::mutex> lock(g_tradeMutex);
         std::ostringstream ss;
-        ss << "JOB BOARD - Manhattan (Li01_08_base)\n";
+        ss << "JOB BOARD - " << resolveNickname("Li01_08_base") << " (Li01_08_base) | "
+           << resolveNickname("Li01") << "\n";
         const auto& m = g_playerState.mission;
         if (m.active) {
-            ss << "ACTIVE: " << m.title << " [" << m.progress << "/" << m.targetCount
-               << "] reward $" << m.reward << "\n";
+            ss << "ACTIVE: " << localizeNicknames(m.title) << " [" << m.progress << "/"
+               << m.targetCount << "] reward $" << m.reward << "\n";
             if (m.kind == fldata::mission::Courier) {
-                ss << "Objective: dock at " << m.targetBase << "\n";
+                ss << "Objective: dock at " << localizeNicknames(m.targetBase) << "\n";
             } else {
-                ss << "Objective: destroy marked NPC TARGET:" << m.targetName
-                   << " in " << m.system << "\n";
+                ss << "Objective: destroy marked NPC TARGET:" << localizeNicknames(m.targetName)
+                   << " in " << localizeNicknames(m.system) << "\n";
             }
         } else if (g_missionBoardOpen) {
             ss << "No active mission. Pick a contract below.\n";
         } else {
-            ss << "Dock at Manhattan to view contracts.\n";
+            ss << "Dock at " << resolveNickname("Li01_08_base") << " to view contracts.\n";
         }
-        if (!g_missionNotice.empty()) ss << g_missionNotice << "\n";
+        if (!g_missionNotice.empty()) ss << localizeNicknames(g_missionNotice) << "\n";
         text = ss.str();
     }
     return env->NewStringUTF(text.c_str());
@@ -4209,8 +4368,8 @@ Java_com_freelancer_android_MainActivity_nativeGetMissionData(JNIEnv* env, jclas
             for (size_t i = 0; i < g_missionOffers.size(); ++i) {
                 const auto& o = g_missionOffers[i];
                 if (i) ss << "\n";
-                ss << i << "|" << o.title << "|" << o.description << "|" << o.reward
-                   << "|ACCEPT|0";
+                ss << i << "|" << localizeNicknames(o.title) << "|"
+                   << localizeNicknames(o.description) << "|" << o.reward << "|ACCEPT|0";
             }
         }
         text = ss.str();
@@ -4266,7 +4425,7 @@ Java_com_freelancer_android_MainActivity_nativeGetDealerData(JNIEnv* env, jclass
                 if (i) ss << "\n";
                 const int net = fldata::dealer::shipPurchaseCost(s.price, g_shipTradeInValue);
                 bool canBuy = g_playerState.credits >= net && usedCargo <= s.holdSize;
-                ss << i << "|" << s.shipNick << "|"
+                ss << i << "|" << resolveResourceName(s.idsName, s.shipNick) << "|"
                    << "HULL " << s.maxHull << "  HOLD " << s.holdSize << "  SHIELD "
                    << (s.shieldNick.empty() ? std::string("none") : s.shieldNick)
                    << "  PKG " << s.package << "  LIST $" << s.price
@@ -4278,7 +4437,7 @@ Java_com_freelancer_android_MainActivity_nativeGetDealerData(JNIEnv* env, jclass
                 const auto& e = g_equipOffers[i];
                 if (i) ss << "\n";
                 bool canBuy = g_playerState.credits >= e.price;
-                ss << i << "|" << e.nickname << "|";
+                ss << i << "|" << resolveResourceName(e.idsName, e.nickname) << "|";
                 if (e.kind == fldata::dealer::EquipOffer::Kind::Gun) {
                     ss << "GUN  DMG " << static_cast<int>(e.gun.damage + 0.5f) << "  REFIRE "
                        << static_cast<int>(e.gun.refireDelay * 1000.0f + 0.5f) << "ms";
@@ -4308,7 +4467,8 @@ Java_com_freelancer_android_MainActivity_nativeGetDealerData(JNIEnv* env, jclass
                 }
                 for (const auto& e : g_equipOffers) {
                     if (e.kind != kind || lowerAscii(e.nickname) != lowerAscii(nick)) continue;
-                    ss << "\n" << rowIndex << "|SELL " << e.nickname << "|" << label << " "
+                    ss << "\n" << rowIndex << "|SELL "
+                       << resolveResourceName(e.idsName, e.nickname) << "|" << label << " "
                        << "sell price|" << fldata::dealer::equipSellValue(e.price)
                        << "|1|SELL|" << actionCode;
                     return;

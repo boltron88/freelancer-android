@@ -14,6 +14,7 @@ static const char* kMoney =
 static const char* kSolars =
     "[KillableSolar]\n"
     "nickname = rm_elite\n"
+    "string_id = 11\n"
     "difficulty = 0.4, 0.4\n"
     "[KillableSolar]\n"
     "nickname = rm_fighter\n"
@@ -30,7 +31,9 @@ int main() {
     auto solars = parseKillableSolars(kSolars);
     assert(solars.size() == 2);
     assert(solars[0].nickname == "rm_elite");
+    assert(solars[0].stringId == 11);
     assert(solars[1].nickname == "rm_fighter");
+    assert(solars[1].stringId == 0);
 
     std::vector<std::string> dest = {"Li01_02_Base", "Li01_03_base"};
     auto offers = generateOffers(table, solars, dest, "Li01", 0, 3);

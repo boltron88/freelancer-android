@@ -17,6 +17,8 @@ namespace fldata::trade {
 struct Commodity {
     std::string nickname;
     std::string nameId;  // goods.ini msg_id_prefix (text itself lives in retail DLL)
+    int idsName = 0;     // goods.ini ids_name global resource id
+    int idsInfo = 0;     // goods.ini ids_info global resource id
     int basePrice = 0;   // goods.ini price
     int price = 0;       // rounded basePrice * MarketGood multiplier at this base
     int minStock = 0;

@@ -68,6 +68,8 @@ std::vector<KillableSolar> parseKillableSolars(const std::string& killablesolars
             } else if (key == "difficulty") {
                 std::string v = e.value.substr(0, e.value.find(','));
                 s.difficulty = parseFloat(v);
+            } else if (key == "string_id") {
+                s.stringId = static_cast<int>(parseInt(e.value));
             }
         }
         if (!s.nickname.empty()) out.push_back(s);

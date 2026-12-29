@@ -132,8 +132,17 @@ commodities, factions, missions) with verified/total per category.
       mounted non-stock gear, repair kits, persisted in save v4; see
       `reports/SESSION-0022.md`; other bases/systems catalogs, per-hardpoint
       mount rules, thrusters/missiles, fuel/ammo rearm, reputation gating,
-      and bar/equipment rooms NOT-STARTED; see `reports/SESSION-0018.md`,
-      `reports/SESSION-0019.md` and `reports/SESSION-0022.md`)
+      and bar/equipment rooms NOT-STARTED; TASK-0023 real names VERIFIED:
+      PE resource-only DLL parser resolves RT_STRING names/RT_HTML infocards
+      from freelancer.ini `[Resources]` DLLs (7 libraries, 13,121 names,
+      5,307 infocards) and wires real names into trader commodities, ship
+      and equipment dealer rows, HUD target/base labels, and job-board/
+      active mission text (including KillableSolar `string_id` target names);
+      corrected Li01 job-board labels to Newark Station (`Li01_08_base`) /
+      New York; infocard HTML panels, other languages and non-Li01 UI
+      verification NOT-STARTED; see `reports/SESSION-0018.md`,
+      `reports/SESSION-0019.md`, `reports/SESSION-0022.md` and
+      `reports/SESSION-0023.md`)
 
 ## Campaign (T3)
 - [ ] Intro + M01A/M01B, M02–M13: objectives, triggers, THN/RTC

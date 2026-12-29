@@ -14,6 +14,8 @@ struct ShipOffer {
     std::string modelPath;
     std::string materialLib;
     std::string shieldNick;
+    int idsName = 0;      // shiparch.ini ids_name global resource id
+    int idsInfo = 0;      // shiparch.ini ids_info global resource id
     int price = 0;        // hull + priced package addons (goods.ini)
     int holdSize = 0;     // shiparch hold_size
     int maxHull = 0;      // shiparch hit_pts
@@ -24,6 +26,8 @@ struct EquipOffer {
     enum class Kind { Gun, Shield };
     Kind kind = Kind::Gun;
     std::string nickname;
+    int idsName = 0;      // goods file ids_name global resource id
+    int idsInfo = 0;      // goods file ids_info global resource id
     int price = 0;
     npc::WeaponSpec gun;
     npc::ShieldSpec shield;

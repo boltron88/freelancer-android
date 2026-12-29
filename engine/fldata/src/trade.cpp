@@ -82,6 +82,8 @@ uint64_t fnv1a(const std::string& data) {
 
 struct GoodInfo {
     std::string nameId;
+    int idsName = 0;
+    int idsInfo = 0;
     int price = 0;
 };
 
@@ -90,16 +92,23 @@ void loadGoods(const std::string& goodsIni,
     IniDocument doc = IniDocument::parse(goodsIni);
     for (const IniSection& sec : doc.sections()) {
         if (lower(sec.name) != "good") continue;
-        std::string nick, msg, priceStr;
+        std::string nick, msg, priceStr, idsNameStr, idsInfoStr;
         for (const IniEntry& e : sec.entries) {
             std::string k = lower(e.key);
             if (k == "nickname" && nick.empty()) nick = trim(e.value);
             else if (k == "msg_id_prefix" && msg.empty()) msg = trim(e.value);
             else if (k == "price" && priceStr.empty()) priceStr = trim(e.value);
+            else if (k == "ids_name" && idsNameStr.empty()) idsNameStr = trim(e.value);
+            else if (k == "ids_info" && idsInfoStr.empty()) idsInfoStr = trim(e.value);
         }
-        long long price = 0;
+        long long price = 0, idsName = 0, idsInfo = 0;
         if (nick.empty() || !parseInt(priceStr, price) || price < 0) continue;
-        out.emplace_back(lower(nick), GoodInfo{msg.empty() ? nick : msg, static_cast<int>(price)});
+        parseInt(idsNameStr, idsName);
+        parseInt(idsInfoStr, idsInfo);
+        out.emplace_back(lower(nick), GoodInfo{msg.empty() ? nick : msg,
+                                               static_cast<int>(idsName),
+                                               static_cast<int>(idsInfo),
+                                               static_cast<int>(price)});
     }
 }
 
@@ -158,6 +167,8 @@ bool parseMarket(const std::string& marketIni, const std::string& goodsIni,
         Commodity c;
         c.nickname = f[0];
         c.nameId = info->nameId;
+        c.idsName = info->idsName;
+        c.idsInfo = info->idsInfo;
         c.basePrice = info->price;
         c.price = static_cast<int>(std::lround(static_cast<double>(info->price) * mult));
         if (c.price < 0) continue;

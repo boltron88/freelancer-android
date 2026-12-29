@@ -168,6 +168,20 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
   `equip_gun`, `equip_shield`; v1-v3 parse with defaults
   (`bw_fighter`, empty equipment). Save remains strict checksummed
   FNV-1a with atomic writes; corruption still rejected.
+- TASK-0023 real names: resource DLLs are parsed as read-only PE `.rsrc`
+  bytes (never loaded/executed). `fldata::resource::loadNameResolver` reads
+  `EXE/freelancer.ini` `[Resources]` DLL list in order: index 0
+  `resources.dll`, then `InfoCards.dll` (1), `MiscText.dll` (2),
+  `NameResources.dll` (3), `EquipResources.dll` (4),
+  `OfferBribeResources.dll` (5), `MiscTextInfo2.dll` (6). Global ID =
+  `library_index * 65536 + local_id`, where `local_id = (RT_STRING block_id
+  - 1) * 16 + slot`; type 6 RT_STRING UTF-16LE entries are names, type 23
+  RT_HTML entries are infocards (presence tracked; HTML not rendered).
+  Language 1033 preferred, neutral 0 fallback only when 1033 absent.
+  Resolved names cached in memory at scene init; fallback chain is resolved
+  name -> nickname -> decimal ids number. KillableSolar `string_id` maps to
+  `OfferBribeResources` `329680 + string_id`; retail commodity goods lack
+  `ids_name` and match normalized nickname against loaded names (40/40).
 - Ship purchase clears mounted gun to stock catalog weapon and sets the
   package stock shield, resets hull/shield to maxima and cargo capacity
   from the new ship, and requests a render-thread scene/model reload
