@@ -16,6 +16,7 @@
 #include "fldata/tradelane.h"
 #include "fldata/trade.h"
 #include "fldata/vfs.h"
+#include "audio_android.h"
 #include "ship_shaders.h"
 
 #include <algorithm>
@@ -2676,6 +2677,7 @@ static void completeMissionLocked(const char* how) {
     g_missionNotice = ss.str();
     LOGI("mission: completed id=%d title=\"%s\" payout=%lld credits=%lld via=%s",
          m.id, m.title.c_str(), m.reward, g_playerState.credits, how);
+    AndroidAudio::play("ui_gain_level");
     fldata::mission::clearCompleted(m);
     ++g_missionVersion;
 }
@@ -2943,6 +2945,9 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
     g_missionBoardOpen = onBoard;
     applyMissionTargetNamesLocked();
     if (changed || forceSave || missionDirty) savePlayerStateLocked();
+    if (docked != prevDocked) {
+        AndroidAudio::play(docked ? "ui_use_shield_battery_success" : "ui_use_nanobots_success");
+    }
     prevDocked = docked;
     prevStationIdx = docked ? dockSnap.dockedIndex : -1;
 }
@@ -3045,12 +3050,16 @@ void renderThread(ANativeWindow* window) {
                 bool nearGate = g_devNearGate.load();
                 bool savedState = false;
                 std::string startSystem = "Li01";
+                float audioVolume = 0.8f;
+                bool audioMuted = false;
                 {
                     std::lock_guard<std::mutex> lock(g_tradeMutex);
                     savedState = loadTradeStateFromDiskLocked(*sceneVfs);
                     if (savedState && !g_playerState.system.empty()) {
                         startSystem = g_playerState.system;
                     }
+                    audioVolume = g_playerState.audioVolume;
+                    audioMuted = g_playerState.audioMuted;
                 }
                 bool loaded = loadScene(r, *sceneVfs, *sceneAssets, activeModelPath,
                                         activeMaterialPath, startSystem,
@@ -3082,6 +3091,9 @@ void renderThread(ANativeWindow* window) {
                         g_targetIndex = -1;
                     }
                     if (savedState) applySavedPlayerState(r);
+                    AndroidAudio::init(sceneVfs.get(), audioVolume, audioMuted);
+                } else {
+                    AndroidAudio::init(sceneVfs.get(), audioVolume, audioMuted);
                 }
             }
         }
@@ -3091,6 +3103,7 @@ void renderThread(ANativeWindow* window) {
         uint64_t frame = 0;
         auto lastStep = std::chrono::steady_clock::now();
         auto lastAutoSave = std::chrono::steady_clock::now();
+        auto lastAudioLog = lastAutoSave;
         float accumulator = 0.0f;
         while (g_running.load()) {
             auto now = std::chrono::steady_clock::now();
@@ -3298,8 +3311,24 @@ void renderThread(ANativeWindow* window) {
                         fldata::npc::step(g_npcWorld, g_npcCatalog, fldata::flight::kFixedDt,
                                           {g_flight.pos[0], g_flight.pos[1], g_flight.pos[2]},
                                           {fwd[0], fwd[1], fwd[2]}, g_fireHeld.load());
+                        const fldata::audio::Vec3 listenerPos{g_flight.pos[0], g_flight.pos[1],
+                                                              g_flight.pos[2]};
+                        const fldata::audio::Vec3 listenerRight{-fwd[2], 0.0f, fwd[0]};
+                        AndroidAudio::setListener(listenerPos, listenerRight);
                         for (const std::string& ev : g_npcWorld.events) {
                             LOGI("npc: %s", ev.c_str());
+                            if (ev == "player fire") {
+                                AndroidAudio::play("fire_laser1");
+                            } else if (ev.rfind("npc fire ", 0) == 0) {
+                                std::string who = ev.substr(9);
+                                for (const auto& npc : g_npcWorld.npcs) {
+                                    if (npc.active && npc.alive && npc.name == who) {
+                                        fldata::audio::Vec3 p{npc.pos.x, npc.pos.y, npc.pos.z};
+                                        AndroidAudio::play("fire_laser2", &p);
+                                        break;
+                                    }
+                                }
+                            }
                             if (ev.rfind("kill ", 0) == 0) {
                                 std::lock_guard<std::mutex> lock(g_tradeMutex);
                                 if (g_recentKills.size() < 32) g_recentKills.push_back(ev.substr(5));
@@ -3388,6 +3417,10 @@ void renderThread(ANativeWindow* window) {
             bool periodicSave = false;
             {
                 auto saveNow = std::chrono::steady_clock::now();
+                if (std::chrono::duration<float>(saveNow - lastAudioLog).count() >= 10.0f) {
+                    lastAudioLog = saveNow;
+                    AndroidAudio::logStatus();
+                }
                 if (std::chrono::duration<float>(saveNow - lastAutoSave).count() >= 5.0f) {
                     lastAutoSave = saveNow;
                     periodicSave = true;
@@ -3404,6 +3437,7 @@ void renderThread(ANativeWindow* window) {
     }
 
 cleanup:
+    AndroidAudio::shutdown();
     destroyRenderer(r);
     LOGI("Render thread stopped after %llu presented frames",
          static_cast<unsigned long long>(g_frameCount.load()));
@@ -3462,6 +3496,52 @@ Java_com_freelancer_android_MainActivity_nativeGetGpuInfo(JNIEnv* env, jclass) {
         info = g_gpuInfo;
     }
     return env->NewStringUTF(info.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetAudioPaused(JNIEnv*, jclass, jboolean paused) {
+    AndroidAudio::setPaused(paused != 0);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetAudioMuted(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    return g_playerState.audioMuted ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetAudioVolume(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    return g_playerState.audioVolume;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetAudioMuted(JNIEnv*, jclass, jboolean muted) {
+    const bool m = muted != 0;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        g_playerState.audioMuted = m;
+        savePlayerStateLocked();
+    }
+    AndroidAudio::setMuted(m);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetAudioVolume(JNIEnv*, jclass, jfloat volume) {
+    float v = volume;
+    if (!std::isfinite(v)) v = 0.8f;
+    v = std::clamp(v, 0.0f, 1.0f);
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        g_playerState.audioVolume = v;
+        savePlayerStateLocked();
+    }
+    AndroidAudio::setVolume(v);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativePlayUiSound(JNIEnv*, jclass) {
+    AndroidAudio::play("ui_click");
 }
 
 extern "C" JNIEXPORT jlong JNICALL

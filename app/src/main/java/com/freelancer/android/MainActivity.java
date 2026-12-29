@@ -65,6 +65,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private Button targetButton;
     private Button dockButton;
     private Button fireButton;
+    private Button audioMuteButton;
+    private Button audioVolDownButton;
+    private Button audioVolUpButton;
     private TextView combatView;
     private LinearLayout actionBar;
     private LinearLayout basePanel;
@@ -118,6 +121,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 fireButton.setEnabled(phase == 0);
             }
             if (markerView != null) markerView.setData(nativeGetTargetScreen());
+            updateAudioButtons();
             if (basePanel != null) {
                 boolean docked = phase == 2;
                 basePanel.setVisibility(docked ? View.VISIBLE : View.GONE);
@@ -298,10 +302,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             });
             targetButton = new Button(this);
             targetButton.setText("TARGET");
-            targetButton.setOnClickListener(v -> nativeCycleTarget());
+            targetButton.setOnClickListener(v -> {
+                nativePlayUiSound();
+                nativeCycleTarget();
+            });
             dockButton = new Button(this);
             dockButton.setText("DOCK");
             dockButton.setOnClickListener(v -> {
+                nativePlayUiSound();
                 if (targetLaneTransit || targetLaneEnter) nativeRequestTradelane();
                 else if (targetJumpable) nativeRequestJump();
                 else nativeRequestDock();
@@ -309,6 +317,33 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             actionBar.addView(fireButton);
             actionBar.addView(targetButton);
             actionBar.addView(dockButton);
+            LinearLayout audioRow = new LinearLayout(this);
+            audioRow.setOrientation(LinearLayout.HORIZONTAL);
+            audioMuteButton = new Button(this);
+            audioMuteButton.setText("SOUND ON");
+            audioMuteButton.setOnClickListener(v -> {
+                nativeSetAudioMuted(!nativeGetAudioMuted());
+                nativePlayUiSound();
+                updateAudioButtons();
+            });
+            audioVolDownButton = new Button(this);
+            audioVolDownButton.setText("VOL-");
+            audioVolDownButton.setOnClickListener(v -> {
+                nativeSetAudioVolume(Math.max(0f, nativeGetAudioVolume() - 0.1f));
+                nativePlayUiSound();
+                updateAudioButtons();
+            });
+            audioVolUpButton = new Button(this);
+            audioVolUpButton.setText("VOL+");
+            audioVolUpButton.setOnClickListener(v -> {
+                nativeSetAudioVolume(Math.min(1f, nativeGetAudioVolume() + 0.1f));
+                nativePlayUiSound();
+                updateAudioButtons();
+            });
+            audioRow.addView(audioMuteButton);
+            audioRow.addView(audioVolDownButton);
+            audioRow.addView(audioVolUpButton);
+            actionBar.addView(audioRow);
             FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -365,7 +400,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             Button launchButton = new Button(this);
             launchButton.setText("LAUNCH");
-            launchButton.setOnClickListener(v -> nativeRequestLaunch());
+            launchButton.setOnClickListener(v -> {
+                nativePlayUiSound();
+                nativeRequestLaunch();
+            });
             basePanel.addView(launchButton);
             basePanel.setVisibility(View.GONE);
             root.addView(basePanel, new FrameLayout.LayoutParams(
@@ -389,13 +427,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     protected void onResume() {
         super.onResume();
         Log.i(TAG, "onResume renderActive=" + renderActive);
-        if (renderActive) handler.post(statusPoll);
+        if (renderActive) {
+            nativeSetAudioPaused(false);
+            handler.post(statusPoll);
+        }
     }
 
     @Override
     protected void onPause() {
         Log.i(TAG, "onPause");
-        if (renderActive) nativeSetFire(false);
+        if (renderActive) {
+            nativeSetFire(false);
+            nativeSetAudioPaused(true);
+        }
         handler.removeCallbacks(statusPoll);
         super.onPause();
     }
@@ -891,6 +935,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private void updateAudioButtons() {
+        if (audioMuteButton == null) return;
+        boolean muted = nativeGetAudioMuted();
+        int pct = Math.round(nativeGetAudioVolume() * 100f);
+        audioMuteButton.setText(muted ? "SOUND OFF" : "SOUND ON");
+        audioVolDownButton.setText("VOL-");
+        audioVolUpButton.setText("VOL+ " + pct + "%");
+    }
+
     private static native void nativeSurfaceCreated(Surface surface, int width, int height);
     private static native void nativeSurfaceChanged(int width, int height);
     private static native void nativeSurfaceDestroyed();
@@ -909,6 +962,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSetDevNearLane();
     private static native void nativeRequestTradelane();
     private static native void nativeRequestLaunch();
+    private static native void nativeSetAudioPaused(boolean paused);
+    private static native boolean nativeGetAudioMuted();
+    private static native float nativeGetAudioVolume();
+    private static native void nativeSetAudioMuted(boolean muted);
+    private static native void nativeSetAudioVolume(float volume);
+    private static native void nativePlayUiSound();
     private static native String nativeGetTargetInfo();
     private static native String nativeGetBaseInfo();
     private static native int nativeGetDockPhase();

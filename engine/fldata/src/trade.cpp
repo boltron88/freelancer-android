@@ -327,7 +327,7 @@ const char* tradeErrorText(TradeError e) {
 
 std::string serializeSave(const PlayerState& s) {
     std::ostringstream body;
-    body << "version=2\n";
+    body << "version=3\n";
     body << "credits=" << s.credits << "\n";
     body << "cargo=";
     for (size_t i = 0; i < s.cargo.size(); ++i) {
@@ -356,6 +356,8 @@ std::string serializeSave(const PlayerState& s) {
     body << "mission_progress=" << m.progress << "\n";
     body << "mission_reward=" << m.reward << "\n";
     body << "mission_serial=" << m.serial << "\n";
+    body << "audio_volume=" << s.audioVolume << "\n";
+    body << "audio_muted=" << (s.audioMuted ? 1 : 0) << "\n";
     std::string prefix = body.str();
     std::ostringstream out;
     out << prefix << "checksum=" << std::hex << std::setw(16) << std::setfill('0')
@@ -429,9 +431,10 @@ bool parseSave(const std::string& data, PlayerState& out) {
         if (!get(k, v)) return false;
         vals.push_back(v);
     }
-    const bool v2 = (vals[0] == "2");
+    const bool v2 = (vals[0] == "2" || vals[0] == "3");
+    const bool v3 = (vals[0] == "3");
     if (vals[0] != "1" && !v2) return false;
-    if (fields.size() != (v2 ? 22u : 11u)) return false;
+    if (fields.size() != (v3 ? 24u : (v2 ? 22u : 11u))) return false;
     long long credits = 0;
     if (!parseInt(vals[1], credits) || credits < 0) return false;
 
@@ -535,6 +538,15 @@ bool parseSave(const std::string& data, PlayerState& out) {
                    id != 0 || count != 0 || progress != 0 || reward != 0) {
             return false;
         }
+    }
+    if (v3) {
+        std::string volStr, mutedStr;
+        if (!get("audio_volume", volStr) || !get("audio_muted", mutedStr)) return false;
+        float vol = 0.0f;
+        if (!parseFloat(volStr, vol) || !(vol >= 0.0f && vol <= 1.0f)) return false;
+        if (mutedStr != "0" && mutedStr != "1") return false;
+        s.audioVolume = vol;
+        s.audioMuted = (mutedStr == "1");
     }
     out = std::move(s);
     return true;

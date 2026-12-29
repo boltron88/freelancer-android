@@ -126,6 +126,8 @@ int main() {
     s.mission.progress = 1;
     s.mission.reward = 4200;
     s.mission.serial = 4;
+    s.audioVolume = 0.65f;
+    s.audioMuted = true;
     std::string saved = serializeSave(s);
     PlayerState loaded;
     assert(parseSave(saved, loaded));
@@ -148,6 +150,8 @@ int main() {
     assert(loaded.mission.targetBase.empty());
     assert(loaded.mission.targetCount == 2 && loaded.mission.progress == 1);
     assert(loaded.mission.reward == 4200 && loaded.mission.serial == 4);
+    assert(std::fabs(loaded.audioVolume - 0.65f) < 1e-4f);
+    assert(loaded.audioMuted);
 
     // Migration: a legacy v1 save (11 fields, no mission) loads inactive.
     std::string v1 =
@@ -163,6 +167,7 @@ int main() {
     PlayerState migrated;
     assert(parseSave(v1s.str(), migrated));
     assert(migrated.credits == 50000);
+    assert(std::fabs(migrated.audioVolume - 0.8f) < 1e-4f && !migrated.audioMuted);
     assert(!migrated.mission.active && migrated.mission.serial == 0);
 
     // Corruption cases must be rejected, never partially trusted.
@@ -178,7 +183,7 @@ int main() {
     std::string noChecksum = saved.substr(0, saved.find("checksum="));
     assert(!parseSave(noChecksum, corrupt));
     std::string wrongVersion = saved;
-    size_t v = wrongVersion.find("version=2");
+    size_t v = wrongVersion.find("version=3");
     assert(v != std::string::npos);
     wrongVersion.replace(v, 9, "version=9");
     // Recompute checksum isn't easy here; wrong version with old checksum is rejected anyway.

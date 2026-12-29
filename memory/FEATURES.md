@@ -137,6 +137,12 @@ commodities, factions, missions) with verified/total per category.
 ## Audio & presentation
 - [ ] Dynamic music, SFX, dialogue, comms, ambient, video playback,
       particles, nebulae, starspheres, planets, lighting, HUD fidelity
+      - [~] TASK-0020 native AAudio PCM SFX complete and verified on device
+        (weapon fire/NPC positional fire, dock/undock, mission complete, UI
+        click; mute/volume persisted in save v3; lifecycle pause/resume).
+        Compressed MP3-in-WAV music/engine/ambience/dialogue, 3D rolloff and
+        audio focus ducking are NOT-STARTED; video/particles/lighting/HUD
+        fidelity NOT-STARTED.
 
 ## Multiplayer (required, T4)
 - [ ] Server browser, direct connect, persistent characters, chat,

@@ -37,6 +37,8 @@ struct PlayerState {
     float pitch = 0.0f;
     float hull = 0.0f;
     float shield = 0.0f;
+    float audioVolume = 0.8f;
+    bool audioMuted = false;
     fldata::mission::State mission;
 };
 
