@@ -42,6 +42,10 @@ Date: 2026-12-30. Device: SM-S908E (Adreno 730, 2316x1080).
   approved temp dir. `system.cpp`/`system_test.cpp` were not touched by this
   task. CI `host-tests` is the authoritative Linux run (see GitHub Actions
   run below).
+- **VERIFIED (GitHub Actions)** — run `52655193052` on commit `eb13eb7`:
+  `host-tests` passed (Linux CTest includes `system_test`, 20/20) and
+  `build` passed (debug APK + artifact upload), URLs:
+  https://github.com/boltron88/freelancer-android/actions/runs/52655193052.
 - **NOT-STARTED** — actual mission trigger/condition/action interpreter,
   THN/RTC cutscenes, dialogue/voice comms, scripted NPC movement, M01B,
   M02–M13 progression, mission matrix autopilot/manual playthroughs,
