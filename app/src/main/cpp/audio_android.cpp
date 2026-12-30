@@ -507,6 +507,14 @@ void AndroidAudio::setMuted(bool muted) {
     ALOGI("audio: muted=%d", muted ? 1 : 0);
 }
 
+void AndroidAudio::setBusVolumes(float music, float sfx) {
+    auto& s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.mixer.setMusicVolume(music);
+    s.mixer.setSfxVolume(sfx);
+    ALOGI("audio: music=%.2f sfx=%.2f", music, sfx);
+}
+
 void AndroidAudio::setListener(const fldata::audio::Vec3& pos, const fldata::audio::Vec3& right) {
     auto& s = state();
     std::lock_guard<std::mutex> lock(s.mutex);

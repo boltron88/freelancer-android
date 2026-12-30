@@ -18,6 +18,7 @@
 #include "fldata/npc.h"
 #include "fldata/population.h"
 #include "fldata/resource.h"
+#include "fldata/settings.h"
 #include "fldata/system.h"
 #include "fldata/tradelane.h"
 #include "fldata/trade.h"
@@ -108,6 +109,31 @@ std::string g_baseInfo;
 std::string g_deathInfo;
 std::string g_savePath;
 std::mutex g_tradeMutex;
+std::mutex g_settingsMutex;
+fldata::settings::Settings g_settings;
+std::string g_settingsNotice;
+std::atomic<bool> g_paused{false};
+std::atomic<bool> g_graphicsDirty{false};
+std::atomic<bool> g_newGameRequested{false};
+
+static fldata::settings::Settings settingsCopy() {
+    std::lock_guard<std::mutex> lock(g_settingsMutex);
+    return g_settings;
+}
+
+static std::string settingsFilePath() {
+    std::lock_guard<std::mutex> lock(g_pathMutex);
+    if (g_savePath.empty()) return {};
+    size_t slash = g_savePath.find_last_of('/');
+    if (slash == std::string::npos) return "settings.txt";
+    return g_savePath.substr(0, slash + 1) + "settings.txt";
+}
+
+static void applySettingsLive(const fldata::settings::Settings& s) {
+    AndroidAudio::setVolume(s.masterVolume);
+    AndroidAudio::setMuted(s.muted);
+    AndroidAudio::setBusVolumes(s.musicVolume, s.sfxVolume);
+}
 fldata::faction::Db g_factions;
 fldata::trade::PlayerState g_playerState;
 int g_repVersion = 0;
@@ -244,6 +270,7 @@ struct DrawCmd {
     int objectId = 0;  // 0 ship, 1 station (unused), 2 starfield, 3 Li01 instance
     uint32_t instance = UINT32_MAX;
     int npcType = -1;  // objectId 4: ship model type (fighter/elite/freighter/transport)
+    int starBucket = -1;  // objectId 2: 0..9 density bucket
 };
 
 struct SystemInstance {
@@ -285,7 +312,17 @@ struct Renderer {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{0, 0};
+    VkExtent2D sceneExtent{0, 0};
+    VkSampleCountFlagBits sceneSamples = VK_SAMPLE_COUNT_1_BIT;
+    std::vector<VkImage> swapImages;
     VkRenderPass renderPass = VK_NULL_HANDLE;
+    VkFramebuffer sceneFramebuffer = VK_NULL_HANDLE;
+    VkImage sceneColorImage = VK_NULL_HANDLE;
+    VkDeviceMemory sceneColorMemory = VK_NULL_HANDLE;
+    VkImageView sceneColorView = VK_NULL_HANDLE;
+    VkImage sceneResolveImage = VK_NULL_HANDLE;
+    VkDeviceMemory sceneResolveMemory = VK_NULL_HANDLE;
+    VkImageView sceneResolveView = VK_NULL_HANDLE;
     VkImage depthImage = VK_NULL_HANDLE;
     VkDeviceMemory depthMemory = VK_NULL_HANDLE;
     VkImageView depthView = VK_NULL_HANDLE;
@@ -300,8 +337,6 @@ struct Renderer {
     VkSemaphore renderFinished = VK_NULL_HANDLE;
     VkFence inFlight = VK_NULL_HANDLE;
     uint32_t indexCount = 0;
-    std::vector<VkImageView> imageViews;
-    std::vector<VkFramebuffer> framebuffers;
     std::vector<GpuTexture> textures;
     std::vector<GpuMaterial> materials;
     std::vector<DrawCmd> draws;
@@ -334,35 +369,37 @@ struct Renderer {
     bool modelLoaded = false;
 };
 
-void destroySwapchainResources(Renderer& r) {
+void destroySceneResources(Renderer& r) {
     if (r.pipeline != VK_NULL_HANDLE) {
         vkDestroyPipeline(r.device, r.pipeline, nullptr);
         r.pipeline = VK_NULL_HANDLE;
     }
-    for (VkFramebuffer fb : r.framebuffers) {
-        vkDestroyFramebuffer(r.device, fb, nullptr);
+    if (r.sceneFramebuffer != VK_NULL_HANDLE) {
+        vkDestroyFramebuffer(r.device, r.sceneFramebuffer, nullptr);
+        r.sceneFramebuffer = VK_NULL_HANDLE;
     }
-    r.framebuffers.clear();
-    for (VkImageView view : r.imageViews) {
-        vkDestroyImageView(r.device, view, nullptr);
-    }
-    r.imageViews.clear();
-    if (r.depthView != VK_NULL_HANDLE) {
-        vkDestroyImageView(r.device, r.depthView, nullptr);
-        r.depthView = VK_NULL_HANDLE;
-    }
-    if (r.depthImage != VK_NULL_HANDLE) {
-        vkDestroyImage(r.device, r.depthImage, nullptr);
-        r.depthImage = VK_NULL_HANDLE;
-    }
-    if (r.depthMemory != VK_NULL_HANDLE) {
-        vkFreeMemory(r.device, r.depthMemory, nullptr);
-        r.depthMemory = VK_NULL_HANDLE;
-    }
+    auto destroyView = [&](VkImageView& v) {
+        if (v != VK_NULL_HANDLE) { vkDestroyImageView(r.device, v, nullptr); v = VK_NULL_HANDLE; }
+    };
+    auto destroyImage = [&](VkImage& img, VkDeviceMemory& mem) {
+        if (img != VK_NULL_HANDLE) { vkDestroyImage(r.device, img, nullptr); img = VK_NULL_HANDLE; }
+        if (mem != VK_NULL_HANDLE) { vkFreeMemory(r.device, mem, nullptr); mem = VK_NULL_HANDLE; }
+    };
+    destroyView(r.sceneColorView);
+    destroyImage(r.sceneColorImage, r.sceneColorMemory);
+    destroyView(r.sceneResolveView);
+    destroyImage(r.sceneResolveImage, r.sceneResolveMemory);
+    destroyView(r.depthView);
+    destroyImage(r.depthImage, r.depthMemory);
     if (r.renderPass != VK_NULL_HANDLE) {
         vkDestroyRenderPass(r.device, r.renderPass, nullptr);
         r.renderPass = VK_NULL_HANDLE;
     }
+}
+
+void destroySwapchainResources(Renderer& r) {
+    destroySceneResources(r);
+    r.swapImages.clear();
     if (r.swapchain != VK_NULL_HANDLE) {
         vkDestroySwapchainKHR(r.device, r.swapchain, nullptr);
         r.swapchain = VK_NULL_HANDLE;
@@ -571,80 +608,96 @@ uint32_t findMemoryType(const Renderer& r, uint32_t typeBits, VkMemoryPropertyFl
     return UINT32_MAX;
 }
 
-bool createDepthTarget(Renderer& r) {
-    if (r.depthFormat == VK_FORMAT_UNDEFINED) r.depthFormat = chooseDepthFormat(r.physicalDevice);
-    if (r.depthFormat == VK_FORMAT_UNDEFINED) {
-        LOGE("No supported depth format");
-        setSceneInfo("Error: no supported depth format");
-        return false;
-    }
+bool linearBlitSupported(VkPhysicalDevice pd, VkFormat fmt) {
+    VkFormatProperties props{};
+    vkGetPhysicalDeviceFormatProperties(pd, fmt, &props);
+    return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
+}
+
+bool createAttachment(Renderer& r, VkFormat format, VkSampleCountFlagBits samples,
+                      VkImageUsageFlags usage, VkImage& image, VkDeviceMemory& memory,
+                      VkImageView& view, VkImageAspectFlags aspect) {
     VkImageCreateInfo ii{};
     ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ii.imageType = VK_IMAGE_TYPE_2D;
-    ii.format = r.depthFormat;
-    ii.extent = {r.extent.width, r.extent.height, 1};
+    ii.format = format;
+    ii.extent = {r.sceneExtent.width, r.sceneExtent.height, 1};
     ii.mipLevels = 1;
     ii.arrayLayers = 1;
-    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.samples = samples;
     ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ii.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    ii.usage = usage;
     ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (!vkOk(vkCreateImage(r.device, &ii, nullptr, &r.depthImage), "vkCreateImage(depth)")) return false;
+    if (!vkOk(vkCreateImage(r.device, &ii, nullptr, &image), "vkCreateImage(scene)")) return false;
     VkMemoryRequirements req{};
-    vkGetImageMemoryRequirements(r.device, r.depthImage, &req);
+    vkGetImageMemoryRequirements(r.device, image, &req);
     VkMemoryAllocateInfo ai{};
     ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     ai.allocationSize = req.size;
     ai.memoryTypeIndex = findMemoryType(r, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if (ai.memoryTypeIndex == UINT32_MAX ||
-        !vkOk(vkAllocateMemory(r.device, &ai, nullptr, &r.depthMemory), "vkAllocateMemory(depth)")) return false;
-    if (!vkOk(vkBindImageMemory(r.device, r.depthImage, r.depthMemory, 0), "vkBindImageMemory(depth)")) return false;
+        !vkOk(vkAllocateMemory(r.device, &ai, nullptr, &memory), "vkAllocateMemory(scene)")) return false;
+    if (!vkOk(vkBindImageMemory(r.device, image, memory, 0), "vkBindImageMemory(scene)")) return false;
     VkImageViewCreateInfo vi{};
     vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vi.image = r.depthImage;
+    vi.image = image;
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = r.depthFormat;
-    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    vi.format = format;
+    vi.subresourceRange.aspectMask = aspect;
     vi.subresourceRange.levelCount = 1;
     vi.subresourceRange.layerCount = 1;
-    return vkOk(vkCreateImageView(r.device, &vi, nullptr, &r.depthView), "vkCreateImageView(depth)");
+    return vkOk(vkCreateImageView(r.device, &vi, nullptr, &view), "vkCreateImageView(scene)");
 }
 
 bool createRenderPass(Renderer& r) {
-    VkAttachmentDescription color{};
-    color.format = r.format;
-    color.samples = VK_SAMPLE_COUNT_1_BIT;
-    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    color.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-    VkAttachmentDescription depth{};
-    depth.format = r.depthFormat;
-    depth.samples = VK_SAMPLE_COUNT_1_BIT;
-    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    depth.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    depth.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-    VkAttachmentDescription attachments[] = {color, depth};
-
+    const bool msaa = r.sceneSamples != VK_SAMPLE_COUNT_1_BIT;
+    VkAttachmentDescription attachments[3]{};
     VkAttachmentReference colorRef{};
     colorRef.attachment = 0;
     colorRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference resolveRef{};
+    resolveRef.attachment = 1;
+    resolveRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     VkAttachmentReference depthRef{};
-    depthRef.attachment = 1;
+
+    attachments[0].format = r.format;
+    attachments[0].samples = r.sceneSamples;
+    attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[0].storeOp = msaa ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[0].finalLayout = msaa ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                                      : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    int depthIndex = 1;
+    if (msaa) {
+        attachments[1].format = r.format;
+        attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[1].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        depthIndex = 2;
+    }
+    attachments[depthIndex].format = r.depthFormat;
+    attachments[depthIndex].samples = r.sceneSamples;
+    attachments[depthIndex].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[depthIndex].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[depthIndex].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[depthIndex].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[depthIndex].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[depthIndex].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depthRef.attachment = depthIndex;
     depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &colorRef;
+    if (msaa) subpass.pResolveAttachments = &resolveRef;
     subpass.pDepthStencilAttachment = &depthRef;
 
     VkSubpassDependency dep{};
@@ -657,13 +710,76 @@ bool createRenderPass(Renderer& r) {
 
     VkRenderPassCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    ci.attachmentCount = 2;
+    ci.attachmentCount = msaa ? 3u : 2u;
     ci.pAttachments = attachments;
     ci.subpassCount = 1;
     ci.pSubpasses = &subpass;
     ci.dependencyCount = 1;
     ci.pDependencies = &dep;
     return vkOk(vkCreateRenderPass(r.device, &ci, nullptr, &r.renderPass), "vkCreateRenderPass");
+}
+
+bool createSceneTargets(Renderer& r) {
+    if (r.depthFormat == VK_FORMAT_UNDEFINED) r.depthFormat = chooseDepthFormat(r.physicalDevice);
+    if (r.depthFormat == VK_FORMAT_UNDEFINED) {
+        LOGE("No supported depth format");
+        setSceneInfo("Error: no supported depth format");
+        return false;
+    }
+    const auto cfg = settingsCopy();
+    const float scale = std::max(0.5f, std::min(1.0f, cfg.renderScale));
+    r.sceneExtent.width = std::max(1u, static_cast<uint32_t>(std::lround(r.extent.width * scale)));
+    r.sceneExtent.height = std::max(1u, static_cast<uint32_t>(std::lround(r.extent.height * scale)));
+    r.sceneSamples = VK_SAMPLE_COUNT_1_BIT;
+    if (cfg.msaa) {
+        VkImageFormatProperties fp{};
+        VkResult c1 = vkGetPhysicalDeviceImageFormatProperties(
+            r.physicalDevice, r.format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, &fp);
+        bool ok2 = c1 == VK_SUCCESS && (fp.sampleCounts & VK_SAMPLE_COUNT_2_BIT);
+        VkImageFormatProperties dp{};
+        VkResult c2 = vkGetPhysicalDeviceImageFormatProperties(
+            r.physicalDevice, r.depthFormat, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, 0, &dp);
+        ok2 = ok2 && c2 == VK_SUCCESS && (dp.sampleCounts & VK_SAMPLE_COUNT_2_BIT);
+        if (ok2) r.sceneSamples = VK_SAMPLE_COUNT_2_BIT;
+        else LOGE("MSAA 2x unsupported for scene format/depth; falling back to 1x");
+    }
+    if (!createAttachment(r, r.format, r.sceneSamples,
+                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                          r.sceneColorImage, r.sceneColorMemory, r.sceneColorView,
+                          VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+    if (r.sceneSamples != VK_SAMPLE_COUNT_1_BIT) {
+        if (!createAttachment(r, r.format, VK_SAMPLE_COUNT_1_BIT,
+                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                              r.sceneResolveImage, r.sceneResolveMemory, r.sceneResolveView,
+                              VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+    }
+    if (!createAttachment(r, r.depthFormat, r.sceneSamples,
+                          VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                          r.depthImage, r.depthMemory, r.depthView,
+                          VK_IMAGE_ASPECT_DEPTH_BIT)) return false;
+    if (!createRenderPass(r)) return false;
+
+    VkImageView fbAttachments[3]{};
+    uint32_t count = 0;
+    fbAttachments[count++] = r.sceneColorView;
+    if (r.sceneSamples != VK_SAMPLE_COUNT_1_BIT) fbAttachments[count++] = r.sceneResolveView;
+    fbAttachments[count++] = r.depthView;
+    VkFramebufferCreateInfo fbCi{};
+    fbCi.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    fbCi.renderPass = r.renderPass;
+    fbCi.width = r.sceneExtent.width;
+    fbCi.height = r.sceneExtent.height;
+    fbCi.layers = 1;
+    fbCi.attachmentCount = count;
+    fbCi.pAttachments = fbAttachments;
+    if (!vkOk(vkCreateFramebuffer(r.device, &fbCi, nullptr, &r.sceneFramebuffer), "vkCreateFramebuffer(scene)"))
+        return false;
+    LOGI("Scene target: %ux%u (swapchain %ux%u) scale=%.2f samples=%u",
+         r.sceneExtent.width, r.sceneExtent.height, r.extent.width, r.extent.height,
+         scale, static_cast<unsigned>(r.sceneSamples));
+    return true;
 }
 
 bool createSwapchain(Renderer& r) {
@@ -719,7 +835,7 @@ bool createSwapchain(Renderer& r) {
     }
     ci.imageExtent = extent;
     ci.imageArrayLayers = 1;
-    ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    ci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     // Render in the app's logical orientation; let the WSI rotate the
     // swapchain image to the panel instead of pre-rotating content.
@@ -745,44 +861,8 @@ bool createSwapchain(Renderer& r) {
     res = vkGetSwapchainImagesKHR(r.device, r.swapchain, &imageCountActual, images.data());
     if (!vkOk(res, "vkGetSwapchainImagesKHR(list)")) return false;
 
-    if (!createDepthTarget(r)) return false;
-    if (!createRenderPass(r)) return false;
-
-    VkImageViewCreateInfo viewCi{};
-    viewCi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    viewCi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    viewCi.format = r.format;
-    viewCi.components.r = VK_COMPONENT_SWIZZLE_IDENTITY;
-    viewCi.components.g = VK_COMPONENT_SWIZZLE_IDENTITY;
-    viewCi.components.b = VK_COMPONENT_SWIZZLE_IDENTITY;
-    viewCi.components.a = VK_COMPONENT_SWIZZLE_IDENTITY;
-    viewCi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    viewCi.subresourceRange.baseMipLevel = 0;
-    viewCi.subresourceRange.levelCount = 1;
-    viewCi.subresourceRange.baseArrayLayer = 0;
-    viewCi.subresourceRange.layerCount = 1;
-
-    r.imageViews.resize(images.size(), VK_NULL_HANDLE);
-    for (size_t i = 0; i < images.size(); ++i) {
-        viewCi.image = images[i];
-        res = vkCreateImageView(r.device, &viewCi, nullptr, &r.imageViews[i]);
-        if (!vkOk(res, "vkCreateImageView")) return false;
-    }
-
-    VkFramebufferCreateInfo fbCi{};
-    fbCi.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-    fbCi.renderPass = r.renderPass;
-    fbCi.width = extent.width;
-    fbCi.height = extent.height;
-    fbCi.layers = 1;
-    r.framebuffers.resize(images.size(), VK_NULL_HANDLE);
-    for (size_t i = 0; i < images.size(); ++i) {
-        VkImageView fbAttachments[2] = {r.imageViews[i], r.depthView};
-        fbCi.attachmentCount = 2;
-        fbCi.pAttachments = fbAttachments;
-        res = vkCreateFramebuffer(r.device, &fbCi, nullptr, &r.framebuffers[i]);
-        if (!vkOk(res, "vkCreateFramebuffer")) return false;
-    }
+    r.swapImages = images;
+    if (!createSceneTargets(r)) return false;
 
     LOGI("Swapchain created: %ux%u format=%s (%d) images=%zu presentMode=%d",
          extent.width, extent.height, formatName(r.format), static_cast<int>(r.format),
@@ -796,6 +876,13 @@ bool recreateSwapchain(Renderer& r) {
     vkDeviceWaitIdle(r.device);
     destroySwapchainResources(r);
     if (!createSwapchain(r)) return false;
+    return createGraphicsPipeline(r);
+}
+
+bool recreateSceneTargets(Renderer& r) {
+    vkDeviceWaitIdle(r.device);
+    destroySceneResources(r);
+    if (!createSceneTargets(r)) return false;
     return createGraphicsPipeline(r);
 }
 
@@ -1282,7 +1369,7 @@ bool createGraphicsPipeline(Renderer& r) {
 
     VkPipelineMultisampleStateCreateInfo ms{};
     ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples = r.sceneSamples;
 
     VkPipelineDepthStencilStateCreateInfo ds{};
     ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
@@ -1916,9 +2003,12 @@ void appendStarfield(Renderer& r, std::vector<Vertex>& allVertices,
         r.starMaterialSlot = static_cast<int>(starSlot);
         r.materials.push_back(starMat);
     }
-    uint32_t first = static_cast<uint32_t>(allIndices.size());
     Rng rng{0x51a7f11du};
-    for (int i = 0; i < kStarCount; ++i) {
+    constexpr int kBuckets = 10;
+    const int perBucket = kStarCount / kBuckets;
+    for (int bucket = 0; bucket < kBuckets; ++bucket) {
+      uint32_t first = static_cast<uint32_t>(allIndices.size());
+      for (int i = 0; i < perBucket; ++i) {
         float z = rng.next() * 2.0f - 1.0f;
         float a = rng.next() * 6.2831853f;
         float xy = std::sqrt(std::max(0.0f, 1.0f - z * z));
@@ -1949,13 +2039,15 @@ void appendStarfield(Renderer& r, std::vector<Vertex>& allVertices,
         };
         pushVert(0); pushVert(1); pushVert(2);
         pushVert(0); pushVert(2); pushVert(1);  // opposite winding survives either facing convention
+      }
+      DrawCmd cmd{};
+      cmd.firstIndex = first;
+      cmd.indexCount = static_cast<uint32_t>(allIndices.size()) - first;
+      cmd.material = starSlot;
+      cmd.objectId = 2;
+      cmd.starBucket = bucket;
+      r.draws.push_back(cmd);
     }
-    DrawCmd cmd{};
-    cmd.firstIndex = first;
-    cmd.indexCount = static_cast<uint32_t>(allIndices.size()) - first;
-    cmd.material = starSlot;
-    cmd.objectId = 2;
-    r.draws.push_back(cmd);
 }
 
 void appendProjectileMesh(Renderer& r, std::vector<Vertex>& allVertices,
@@ -2466,23 +2558,44 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (!vkOk(vkBeginCommandBuffer(r.commandBuffer, &begin), "vkBeginCommandBuffer")) return false;
 
+    VkImage swapImage = r.swapImages[imageIndex];
+    VkImageMemoryBarrier swapToDst{};
+    swapToDst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    swapToDst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    swapToDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    swapToDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    swapToDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    swapToDst.image = swapImage;
+    swapToDst.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    swapToDst.subresourceRange.levelCount = 1;
+    swapToDst.subresourceRange.layerCount = 1;
+    swapToDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(r.commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &swapToDst);
+
     double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    VkClearValue clears[2]{};
+    VkClearValue clears[3]{};
     float clearMix = std::max(0.0f, std::min(1.0f, g_jumpFade));
     clears[0].color.float32[0] = 0.02f + (0.65f - 0.02f) * clearMix;
     clears[0].color.float32[1] = 0.04f + (0.85f - 0.04f) * clearMix;
     clears[0].color.float32[2] = 0.08f + (1.00f - 0.08f) * clearMix;
     clears[0].color.float32[3] = 1.0f;
+    clears[1].color.float32[0] = clears[0].color.float32[0];
+    clears[1].color.float32[1] = clears[0].color.float32[1];
+    clears[1].color.float32[2] = clears[0].color.float32[2];
+    clears[1].color.float32[3] = 1.0f;
     clears[1].depthStencil.depth = 1.0f;
     clears[1].depthStencil.stencil = 0;
+    clears[2].depthStencil.depth = 1.0f;
+    clears[2].depthStencil.stencil = 0;
 
     VkRenderPassBeginInfo rp{};
     rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     rp.renderPass = r.renderPass;
-    rp.framebuffer = r.framebuffers[imageIndex];
+    rp.framebuffer = r.sceneFramebuffer;
     rp.renderArea.offset = {0, 0};
-    rp.renderArea.extent = r.extent;
-    rp.clearValueCount = 2;
+    rp.renderArea.extent = r.sceneExtent;
+    rp.clearValueCount = r.sceneSamples != VK_SAMPLE_COUNT_1_BIT ? 3u : 2u;
     rp.pClearValues = clears;
     vkCmdBeginRenderPass(r.commandBuffer, &rp, VK_SUBPASS_CONTENTS_INLINE);
 
@@ -2490,11 +2603,11 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         VkViewport vp{};
         vp.x = 0.0f;
         vp.y = 0.0f;
-        vp.width = static_cast<float>(r.extent.width);
-        vp.height = static_cast<float>(r.extent.height);
+        vp.width = static_cast<float>(r.sceneExtent.width);
+        vp.height = static_cast<float>(r.sceneExtent.height);
         vp.minDepth = 0.0f;
         vp.maxDepth = 1.0f;
-        VkRect2D sc{{0, 0}, r.extent};
+        VkRect2D sc{{0, 0}, r.sceneExtent};
         vkCmdSetViewport(r.commandBuffer, 0, 1, &vp);
         vkCmdSetScissor(r.commandBuffer, 0, 1, &sc);
         vkCmdBindPipeline(r.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, r.pipeline);
@@ -2509,7 +2622,7 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         float basis[3][3];
         fldata::flight::basis(st, basis);
 
-        float aspect = static_cast<float>(r.extent.width) / static_cast<float>(r.extent.height);
+        float aspect = static_cast<float>(r.sceneExtent.width) / static_cast<float>(r.sceneExtent.height);
         float camBack = std::max(22.0f, r.radius * 4.5f);
         float camUp = std::max(5.0f, r.radius * 1.2f);
         float eye[3] = {st.pos[0] - fwd[0] * camBack, st.pos[1] - fwd[1] * camBack + camUp,
@@ -2856,8 +2969,11 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
         uint32_t drawnCalls = 0;
         uint32_t drawnTris = 0;
         for (int pass = 0; pass < 2; ++pass) {
+            const int starBucketsShown =
+                static_cast<int>(std::ceil(settingsCopy().starDensity * 10.0f - 0.001f));
             for (const DrawCmd& d : r.draws) {
                 if ((d.objectId == 2) != (pass == 0)) continue;
+                if (d.objectId == 2 && d.starBucket >= 0 && d.starBucket >= starBucketsShown) continue;
                 uint32_t matSlot = d.material;
                 const fldata::npc::Projectile* proj = nullptr;
                 const fldata::npc::Explosion* expl = nullptr;
@@ -2969,6 +3085,34 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
     }
 
     vkCmdEndRenderPass(r.commandBuffer);
+    VkImage sceneSrc = r.sceneSamples != VK_SAMPLE_COUNT_1_BIT ? r.sceneResolveImage : r.sceneColorImage;
+    VkImageBlit blit{};
+    blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    blit.srcSubresource.layerCount = 1;
+    blit.srcOffsets[0] = {0, 0, 0};
+    blit.srcOffsets[1] = {static_cast<int32_t>(r.sceneExtent.width),
+                          static_cast<int32_t>(r.sceneExtent.height), 1};
+    blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    blit.dstSubresource.layerCount = 1;
+    blit.dstOffsets[0] = {0, 0, 0};
+    blit.dstOffsets[1] = {static_cast<int32_t>(r.extent.width),
+                          static_cast<int32_t>(r.extent.height), 1};
+    VkFilter blitFilter = linearBlitSupported(r.physicalDevice, r.format) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    vkCmdBlitImage(r.commandBuffer, sceneSrc, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   swapImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, blitFilter);
+    VkImageMemoryBarrier dstToPresent{};
+    dstToPresent.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    dstToPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    dstToPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    dstToPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    dstToPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    dstToPresent.image = swapImage;
+    dstToPresent.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    dstToPresent.subresourceRange.levelCount = 1;
+    dstToPresent.subresourceRange.layerCount = 1;
+    dstToPresent.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(r.commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &dstToPresent);
     if (!vkOk(vkEndCommandBuffer(r.commandBuffer), "vkEndCommandBuffer")) return false;
 
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -3961,6 +4105,7 @@ void renderThread(ANativeWindow* window) {
                 } else {
                     AndroidAudio::init(sceneVfs.get(), audioVolume, audioMuted);
                 }
+                applySettingsLive(settingsCopy());
             }
         }
     }
@@ -3981,8 +4126,16 @@ void renderThread(ANativeWindow* window) {
             float dt = std::chrono::duration<float>(now - lastStep).count();
             lastStep = now;
             dt = std::min(dt, 0.25f);
-            accumulator += dt;
-            fldata::flight::Input in{g_inputSteerX.load(), g_inputSteerY.load(), g_inputThrottle.load()};
+            const auto settings = settingsCopy();
+            if (g_paused.load()) {
+                accumulator = 0.0f;
+            } else {
+                accumulator += dt;
+            }
+            const float invert = settings.invertY ? -1.0f : 1.0f;
+            fldata::flight::Input in{g_inputSteerX.load() * settings.touchSensitivity,
+                                     g_inputSteerY.load() * settings.touchSensitivity * invert,
+                                     g_inputThrottle.load()};
             bool needJumpReload = false;
             {
                 std::lock_guard<std::mutex> lock(g_flightMutex);
@@ -4184,6 +4337,25 @@ void renderThread(ANativeWindow* window) {
                         }
                     } else if (g_dock.phase == fldata::docking::Phase::Free) {
                         fldata::flight::step(g_flight, in, fldata::flight::kFixedDt);
+                        if (settings.aimAssist > 0.0f && g_targetIndex >= 0 &&
+                            g_targetIndex < static_cast<int>(r.systemObjects.size())) {
+                            const auto& tgt = r.systemObjects[g_targetIndex];
+                            float dx = tgt.pos[0] - g_flight.pos[0];
+                            float dy = tgt.pos[1] - g_flight.pos[1];
+                            float dz = tgt.pos[2] - g_flight.pos[2];
+                            float horiz = std::sqrt(dx * dx + dz * dz);
+                            if (horiz > 1.0f) {
+                                float wantYaw = std::atan2(dx, -dz);
+                                float wantPitch = std::atan2(dy, horiz);
+                                float dYaw = std::remainder(wantYaw - g_flight.yaw, 6.2831853f);
+                                float dPitch = wantPitch - g_flight.pitch;
+                                float k = std::min(1.0f, settings.aimAssist * 2.5f *
+                                                             fldata::flight::kFixedDt);
+                                g_flight.yaw += dYaw * k;
+                                g_flight.pitch = std::max(-fldata::flight::kMaxPitch,
+                                    std::min(fldata::flight::kMaxPitch, g_flight.pitch + dPitch * k));
+                            }
+                        }
                     } else if (g_dock.phase == fldata::docking::Phase::Docking ||
                                g_dock.phase == fldata::docking::Phase::Launching) {
                         auto phase = g_dock.phase;
@@ -4454,6 +4626,41 @@ void renderThread(ANativeWindow* window) {
                 g_mapCurrentNick = activeSystemNick;
                 g_mapSystemSnapshot = std::move(snapshot);
             }
+            if (g_newGameRequested.exchange(false) && sceneVfs && sceneAssets) {
+                std::string newModel = activeModelPath;
+                std::string newMat = activeMaterialPath;
+                std::string home = "Li01";
+                {
+                    std::lock_guard<std::mutex> lock(g_tradeMutex);
+                    g_playerState = fldata::trade::PlayerState{};
+                    g_playerState.credits = 2000;
+                    g_playerState.system = home;
+                    g_playerState.reputation = g_factions.startingReputation();
+                    g_tradeNotice = "New game started (campaign start deferred)";
+                    applyLoadoutStateLocked(*sceneVfs, &newModel, &newMat);
+                    savePlayerStateLocked();
+                }
+                float spawnPos[3] = {0, 300, 2400};
+                float spawnYaw = 0.0f;
+                if (loadScene(r, *sceneVfs, *sceneAssets, newModel, newMat, home, "Li01_08",
+                              false, false, false, spawnPos, spawnYaw)) {
+                    activeModelPath = newModel;
+                    activeMaterialPath = newMat;
+                    applySavedPlayerState(r);
+                    {
+                        std::lock_guard<std::mutex> lock(g_flightMutex);
+                        g_flight = fldata::flight::State{};
+                        for (int a = 0; a < 3; ++a) g_flight.pos[a] = spawnPos[a];
+                        g_flight.yaw = spawnYaw;
+                        g_targetIndex = -1;
+                        g_tradelane = fldata::tradelane::TransitState{};
+                        g_dock = fldata::docking::State{};
+                    }
+                    LOGI("new game: reset to Li01");
+                } else {
+                    LOGE("new game: failed to load Li01");
+                }
+            }
             if (g_shipReloadRequested && sceneVfs && sceneAssets) {
                 g_shipReloadRequested = false;
                 std::string newModel = g_shipReloadModelPath;
@@ -4469,6 +4676,10 @@ void renderThread(ANativeWindow* window) {
                 } else {
                     LOGE("dealer: ship model reload failed %s", newModel.c_str());
                 }
+            }
+            if (g_graphicsDirty.exchange(false)) {
+                LOGI("Graphics settings changed, recreating scene targets");
+                if (!recreateSceneTargets(r)) break;
             }
             if (g_resizeRequested.exchange(false)) {
                 LOGI("Surface resized to %ux%u, recreating swapchain",
@@ -4543,7 +4754,14 @@ Java_com_freelancer_android_MainActivity_nativeGetGpuInfo(JNIEnv* env, jclass) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_freelancer_android_MainActivity_nativeSetAudioPaused(JNIEnv*, jclass, jboolean paused) {
-    AndroidAudio::setPaused(paused != 0);
+    bool p = paused != 0;
+    g_paused.store(p);
+    AndroidAudio::setPaused(p);
+    if (p) {
+        g_inputSteerX.store(0.0f);
+        g_inputSteerY.store(0.0f);
+        g_inputThrottle.store(0.0f);
+    }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -4680,8 +4898,15 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_freelancer_android_MainActivity_nativeSetInput(JNIEnv*, jclass,
                                                         jfloat steerX, jfloat steerY, jfloat throttle) {
     auto clampf = [](float v) { return std::max(-1.0f, std::min(1.0f, v)); };
-    g_inputSteerX.store(clampf(steerX));
-    g_inputSteerY.store(clampf(steerY));
+    if (g_paused.load()) {
+        g_inputSteerX.store(0.0f);
+        g_inputSteerY.store(0.0f);
+        g_inputThrottle.store(0.0f);
+        return;
+    }
+    const auto s = settingsCopy();
+    g_inputSteerX.store(clampf(steerX * s.touchSensitivity));
+    g_inputSteerY.store(clampf(steerY * s.touchSensitivity * (s.invertY ? -1.0f : 1.0f)));
     g_inputThrottle.store(clampf(throttle));
 }
 
@@ -4784,6 +5009,120 @@ Java_com_freelancer_android_MainActivity_nativeSetSavePath(JNIEnv* env, jclass,
         g_savePath = chars ? chars : "";
     }
     if (chars) env->ReleaseStringUTFChars(path, chars);
+    std::string settingsPath = settingsFilePath();
+    if (settingsPath.empty()) return;
+    // Migrate legacy audio settings embedded in a v7 save only when no settings file exists yet.
+    bool existed = std::ifstream(settingsPath).good();
+    fldata::settings::LoadResult loaded = fldata::settings::loadFile(settingsPath);
+    if (!existed) {
+        std::ifstream saveIn(saveFilePath(), std::ios::binary);
+        if (saveIn) {
+            std::ostringstream ss;
+            ss << saveIn.rdbuf();
+            fldata::trade::PlayerState legacy;
+            if (fldata::trade::parseSave(ss.str(), legacy)) {
+                loaded.value.masterVolume = legacy.audioVolume;
+                loaded.value.muted = legacy.audioMuted;
+                fldata::settings::saveFile(settingsPath, loaded.value);
+            }
+        } else {
+            fldata::settings::saveFile(settingsPath, loaded.value);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_settingsMutex);
+        g_settings = loaded.value;
+        g_settingsNotice = loaded.notice;
+    }
+    applySettingsLive(loaded.value);
+    g_graphicsDirty.store(true);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetSettings(JNIEnv* env, jclass) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_settingsMutex);
+        text = fldata::settings::serialize(g_settings);
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetSettingsNotice(JNIEnv* env, jclass) {
+    std::string notice;
+    {
+        std::lock_guard<std::mutex> lock(g_settingsMutex);
+        notice = g_settingsNotice;
+    }
+    return env->NewStringUTF(notice.c_str());
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_freelancer_android_MainActivity_nativeSetSetting(JNIEnv* env, jclass, jstring key, jstring value) {
+    const char* k = key ? env->GetStringUTFChars(key, nullptr) : nullptr;
+    const char* v = value ? env->GetStringUTFChars(value, nullptr) : nullptr;
+    std::string ks = k ? k : "";
+    std::string vs = v ? v : "";
+    if (k) env->ReleaseStringUTFChars(key, k);
+    if (v) env->ReleaseStringUTFChars(value, v);
+    std::string path = settingsFilePath();
+    std::lock_guard<std::mutex> lock(g_settingsMutex);
+    std::string text = fldata::settings::serialize(g_settings);
+    std::string prefix = ks + "=";
+    size_t pos = text.find(prefix);
+    if (pos != std::string::npos && (pos == 0 || text[pos - 1] == '\n')) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        text.replace(pos, end - pos, prefix + vs);
+    } else {
+        if (!text.empty() && text.back() != '\n') text.push_back('\n');
+        text += prefix + vs + "\n";
+    }
+    fldata::settings::LoadResult parsed = fldata::settings::parse(text);
+    if (parsed.reset) {
+        g_settingsNotice = parsed.notice;
+        return JNI_FALSE;
+    }
+    g_settings = parsed.value;
+    if (ks == "left_handed") fldata::settings::applyHandedness(g_settings, g_settings.leftHanded);
+    if (ks == "layout_custom" && !g_settings.layoutCustom) {
+        fldata::settings::applyHandedness(g_settings, g_settings.leftHanded);
+    }
+    if (!path.empty()) fldata::settings::saveFile(path, g_settings);
+    applySettingsLive(g_settings);
+    if (ks == "render_scale" || ks == "msaa") g_graphicsDirty.store(true);
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeResetSettings(JNIEnv*, jclass) {
+    std::string path = settingsFilePath();
+    fldata::settings::Settings fresh = fldata::settings::defaults();
+    if (!path.empty()) fldata::settings::resetFile(path);
+    {
+        std::lock_guard<std::mutex> lock(g_settingsMutex);
+        g_settings = fresh;
+        g_settingsNotice.clear();
+    }
+    applySettingsLive(fresh);
+    g_graphicsDirty.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeResetNewGame(JNIEnv*, jclass) {
+    // Reset trade state and remove the save file; settings.txt is untouched.
+    std::string path = saveFilePath();
+    if (!path.empty()) std::remove(path.c_str());
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        g_playerState = fldata::trade::PlayerState{};
+        g_playerState.credits = 2000;
+        g_playerState.system = "Li01";
+        g_playerState.reputation = g_factions.startingReputation();
+        g_tradeNotice = "New game started";
+    }
+    g_newGameRequested.store(true);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

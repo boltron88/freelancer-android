@@ -195,3 +195,15 @@ and who decided. Do not silently reverse a decision; supersede it explicitly.
 - TASK-0026 population: `fldata::population::loadSystemPopulation` parses each system's zones/EncounterParameters and resolves encounter formations through `shipclasses.ini`, `npcships.ini`, `faction_prop.ini` and `formations.ini` (plus `shiparch.ini` validation); unresolved references are counted and kept in `Stats::unresolvedRefs`, never silently dropped. Runtime `population::Spawner` owns active zones around the player with density soft cap, repop/relief timers, weighted encounter/faction selection, zone_creation_distance gating and formation offsets; the legacy 3-NPC synthetic spawner remains only as a load-failure fallback. Hard cap is `npc::kMaxNpcs = 16` for the S22 Ultra. Auto-aim computes projectile intercept against moving NPC velocity. Reputation panel lives in the docked base panel and reads `nativeGetReputationData()` sorted by standing; kill deltas reuse `g_factions.applyEvent(..., "object_destruction")` so empathy propagation matches TASK-0025.
 
 - TASK-0027 bar NPCs: `fldata::bar` parses retail `DATA/MISSIONS/mbases.ini` [MBase]/[BaseFaction]/[GF_NPC] data at dock; no retail text is committed. Names/affiliations/rumours/bribe templates resolve via `resource::NameResolver` at runtime. Rumour selection per NPC is deterministic from FNV-1a(base nickname, visit number) xor NPC nickname; dock visits increment the bar version. Bribe template `%d0` and `%F0v1` placeholders are formatted with the live TASK-0025 bribe cost and resolved faction name; NPC bribe buttons call the shared `nativeRequestBribeFaction` helper so credit/rep/save behavior matches the base bar bribe. Tests use synthetic mbases fixtures; device verification at Newark only.
+
+## TASK-0030 settings/controls
+- Settings live in a separate versioned text file `settings.txt` next to
+  `save.txt`; Reset Settings and corrupt-config recovery preserve saves.
+  Legacy v0 settings keys migrate; old save audio values can seed a missing
+  settings file.
+- Touch layout persists normalized x/y/size for 4 main buttons plus a
+  left/right-handed preset; custom layout wins over preset on load.
+- Title/pause overlays are Java views over the single native render loop;
+  BACK opens pause (manifest opts out of predictive back on targetSdk 36).
+  New Game confirms and resets save/ship state only; campaign start remains
+  deferred and is labelled as such.

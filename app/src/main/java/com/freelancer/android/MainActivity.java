@@ -25,6 +25,8 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.SeekBar;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -77,7 +79,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private float touchSteerX, touchSteerY, touchThrottle;
     private float padSteerX, padSteerY, padThrottle;
     private float dpadSteerX, dpadThrottle;
-    private LinearLayout actionBar;
+    private FrameLayout actionBar;
     private LinearLayout basePanel;
     private TextView baseInfoView;
     private TextView tradeSummary;
@@ -106,6 +108,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private volatile boolean importing;
     private volatile boolean cancelRequested;
     private Uri treeUri;
+    private FrameLayout rootLayout;
+    private FrameLayout settingsOverlay;
+    private FrameLayout pauseOverlay;
+    private FrameLayout titleOverlay;
+    private LinearLayout layoutEditBar;
+    private LinearLayout settingsRows;
+    private TextView settingsNoticeView;
+    private boolean layoutEditMode = false;
+    private boolean titleShowing = false;
+    private boolean settingsOpenedFromPause = false;
+    private float hudScale = 1.0f;
+    private final java.util.Map<String, String> settingsMap = new java.util.HashMap<>();
+    private final java.util.Map<String, TextView> settingValueViews = new java.util.HashMap<>();
 
     private final Runnable statusPoll = new Runnable() {
         @Override
@@ -209,13 +224,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             invalidate();
         }
 
+        float hudScale = 1.0f;
+
+        void setHudScale(float scale) {
+            hudScale = Math.max(0.5f, Math.min(1.5f, scale));
+            invalidate();
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             if (data[0] < 0.5f || data[1] < 0.5f) return;
             float x = data[2] * getWidth();
             float y = data[3] * getHeight();
-            float r = 120f;
-            float arm = 34f;
+            float r = 120f * hudScale;
+            float arm = 34f * hudScale;
             canvas.drawLine(x - r, y - r, x - r + arm, y - r, paint);
             canvas.drawLine(x - r, y - r, x - r, y - r + arm, paint);
             canvas.drawLine(x + r, y - r, x + r - arm, y - r, paint);
@@ -304,8 +326,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
 
-            actionBar = new LinearLayout(this);
-            actionBar.setOrientation(LinearLayout.VERTICAL);
+            actionBar = new FrameLayout(this);
             fireButton = new Button(this);
             fireButton.setText("FIRE");
             fireButton.setTextColor(Color.rgb(255, 90, 70));
@@ -347,38 +368,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             actionBar.addView(targetButton);
             actionBar.addView(mapButton);
             actionBar.addView(dockButton);
-            LinearLayout audioRow = new LinearLayout(this);
-            audioRow.setOrientation(LinearLayout.HORIZONTAL);
-            audioMuteButton = new Button(this);
-            audioMuteButton.setText("SOUND ON");
-            audioMuteButton.setOnClickListener(v -> {
-                nativeSetAudioMuted(!nativeGetAudioMuted());
-                nativePlayUiSound();
-                updateAudioButtons();
-            });
-            audioVolDownButton = new Button(this);
-            audioVolDownButton.setText("VOL-");
-            audioVolDownButton.setOnClickListener(v -> {
-                nativeSetAudioVolume(Math.max(0f, nativeGetAudioVolume() - 0.1f));
-                nativePlayUiSound();
-                updateAudioButtons();
-            });
-            audioVolUpButton = new Button(this);
-            audioVolUpButton.setText("VOL+");
-            audioVolUpButton.setOnClickListener(v -> {
-                nativeSetAudioVolume(Math.min(1f, nativeGetAudioVolume() + 0.1f));
-                nativePlayUiSound();
-                updateAudioButtons();
-            });
-            audioRow.addView(audioMuteButton);
-            audioRow.addView(audioVolDownButton);
-            audioRow.addView(audioVolUpButton);
-            actionBar.addView(audioRow);
             FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM | Gravity.START);
-            actionLp.setMargins(24, 24, 24, 96);
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT);
             root.addView(actionBar, actionLp);
 
             combatView = new TextView(this);
@@ -538,6 +530,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
             overlay.setText("Vulkan starting...");
             surfaceView.setOnTouchListener(new FlightTouchListener());
+            rootLayout = root;
+            setupOverlays(root);
             setContentView(root);
             surfaceView.getHolder().addCallback(this);
         } else {
@@ -554,9 +548,30 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         super.onResume();
         Log.i(TAG, "onResume renderActive=" + renderActive);
         if (renderActive) {
-            nativeSetAudioPaused(false);
+            if (!titleShowing && pauseOverlay != null && pauseOverlay.getVisibility() != View.VISIBLE) {
+                nativeSetAudioPaused(false);
+            }
             handler.post(statusPoll);
         }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (renderActive) {
+            if (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE) {
+                closeSettings();
+            } else if (layoutEditBar != null && layoutEditBar.getVisibility() == View.VISIBLE) {
+                exitLayoutEditor();
+            } else if (pauseOverlay != null && pauseOverlay.getVisibility() == View.VISIBLE) {
+                hidePauseMenu();
+            } else if (titleShowing) {
+                // stay on title stub
+            } else {
+                showPauseMenu();
+            }
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
@@ -1346,6 +1361,523 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         audioVolUpButton.setText("VOL+ " + pct + "%");
     }
 
+
+    private void setupOverlays(FrameLayout root) {
+        rootLayout = root;
+        bindNormalButtons();
+        reloadSettings();
+
+        Button pauseButton = new Button(this);
+        pauseButton.setText("II");
+        pauseButton.setTextSize(14f);
+        pauseButton.setOnClickListener(v -> showPauseMenu());
+        FrameLayout.LayoutParams pauseLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        pauseLp.setMargins(16, 16, 16, 16);
+        root.addView(pauseButton, pauseLp);
+
+        // Title overlay
+        titleOverlay = new FrameLayout(this);
+        titleOverlay.setBackgroundColor(0xDD050B12);
+        LinearLayout titleBox = new LinearLayout(this);
+        titleOverlay.setPadding(80, 80, 80, 80);
+        titleOverlay.setBackgroundColor(0xDD050B12);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        titleBox.setGravity(Gravity.CENTER);
+        TextView titleText = new TextView(this);
+        titleText.setText("FREELANCER ANDROID\n\nCampaign start state: DEFERRED\n(Title screen stub: Continue resumes the current scene;\nNew Game resets the save and returns to the home system.)");
+        titleText.setTextColor(Color.WHITE);
+        titleText.setTypeface(Typeface.MONOSPACE);
+        titleText.setTextSize(20f);
+        titleText.setGravity(Gravity.CENTER);
+        titleBox.addView(titleText);
+        Button continueBtn = new Button(this);
+        continueBtn.setText("CONTINUE");
+        continueBtn.setOnClickListener(v -> {
+            nativePlayUiSound();
+            hideTitle();
+        });
+        titleBox.addView(continueBtn);
+        Button newGameBtn = new Button(this);
+        newGameBtn.setText("NEW GAME");
+        newGameBtn.setOnClickListener(v -> {
+            nativePlayUiSound();
+            new AlertDialog.Builder(this)
+                    .setTitle("New Game")
+                    .setMessage("Reset the save file and return to the home system?\nSettings are preserved. Campaign start is deferred (stub).")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("RESET SAVE", (d, w) -> {
+                        nativeResetNewGame();
+                        hideTitle();
+                    }).show();
+        });
+        titleBox.addView(newGameBtn);
+        titleOverlay.addView(titleBox, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        root.addView(titleOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Pause overlay
+        pauseOverlay = new FrameLayout(this);
+        pauseOverlay.setBackgroundColor(0xCC050B12);
+        pauseOverlay.setVisibility(View.GONE);
+        LinearLayout pauseBox = new LinearLayout(this);
+        pauseBox.setOrientation(LinearLayout.VERTICAL);
+        pauseBox.setGravity(Gravity.CENTER);
+        TextView pauseTitle = new TextView(this);
+        pauseTitle.setText("PAUSED");
+        pauseTitle.setTextColor(Color.WHITE);
+        pauseTitle.setTypeface(Typeface.MONOSPACE);
+        pauseTitle.setTextSize(28f);
+        pauseTitle.setGravity(Gravity.CENTER);
+        pauseBox.addView(pauseTitle);
+        Button resumeBtn = new Button(this);
+        resumeBtn.setText("RESUME");
+        resumeBtn.setOnClickListener(v -> { nativePlayUiSound(); hidePauseMenu(); });
+        pauseBox.addView(resumeBtn);
+        Button settingsBtn = new Button(this);
+        settingsBtn.setText("SETTINGS");
+        settingsBtn.setOnClickListener(v -> { nativePlayUiSound(); openSettings(true); });
+        pauseBox.addView(settingsBtn);
+        Button quitTitleBtn = new Button(this);
+        quitTitleBtn.setText("QUIT TO TITLE");
+        quitTitleBtn.setOnClickListener(v -> {
+            nativePlayUiSound();
+            pauseOverlay.setVisibility(View.GONE);
+            showTitle();
+        });
+        pauseBox.addView(quitTitleBtn);
+        pauseOverlay.addView(pauseBox, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        root.addView(pauseOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Settings overlay
+        settingsOverlay = new FrameLayout(this);
+        settingsOverlay.setBackgroundColor(0xF20B1622);
+        settingsOverlay.setVisibility(View.GONE);
+        LinearLayout settingsBox = new LinearLayout(this);
+        settingsBox.setOrientation(LinearLayout.VERTICAL);
+        settingsBox.setPadding(32, 32, 32, 32);
+        TextView settingsTitle = new TextView(this);
+        settingsTitle.setText("SETTINGS");
+        settingsTitle.setTextColor(Color.WHITE);
+        settingsTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        settingsTitle.setTextSize(24f);
+        settingsBox.addView(settingsTitle);
+        settingsNoticeView = new TextView(this);
+        settingsNoticeView.setTextColor(Color.rgb(255, 200, 90));
+        settingsNoticeView.setTypeface(Typeface.MONOSPACE);
+        settingsNoticeView.setTextSize(13f);
+        settingsBox.addView(settingsNoticeView);
+        ScrollView settingsScroll = new ScrollView(this);
+        settingsRows = new LinearLayout(this);
+        settingsRows.setOrientation(LinearLayout.VERTICAL);
+        settingsScroll.addView(settingsRows);
+        settingsBox.addView(settingsScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout settingsButtons = new LinearLayout(this);
+        settingsButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button editLayoutBtn = new Button(this);
+        editLayoutBtn.setText("EDIT TOUCH LAYOUT");
+        editLayoutBtn.setOnClickListener(v -> { nativePlayUiSound(); enterLayoutEditor(); });
+        settingsButtons.addView(editLayoutBtn);
+        Button resetSettingsBtn = new Button(this);
+        resetSettingsBtn.setText("RESET SETTINGS");
+        resetSettingsBtn.setOnClickListener(v -> {
+            nativePlayUiSound();
+            new AlertDialog.Builder(this)
+                    .setTitle("Reset settings")
+                    .setMessage("Reset all settings to safe defaults?\nSaves are preserved.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("RESET", (d, w) -> {
+                        nativeResetSettings();
+                        reloadSettings();
+                        buildSettingsRows();
+                        settingsNoticeView.setText("Settings reset to safe defaults. Saves preserved.");
+                    }).show();
+        });
+        settingsButtons.addView(resetSettingsBtn);
+        Button settingsDoneBtn = new Button(this);
+        settingsDoneBtn.setText("DONE");
+        settingsDoneBtn.setOnClickListener(v -> { nativePlayUiSound(); closeSettings(); });
+        settingsButtons.addView(settingsDoneBtn);
+        settingsBox.addView(settingsButtons);
+        settingsOverlay.addView(settingsBox, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        root.addView(settingsOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Touch layout edit bar
+        layoutEditBar = new LinearLayout(this);
+        layoutEditBar.setOrientation(LinearLayout.VERTICAL);
+        layoutEditBar.setBackgroundColor(0xEE0B1622);
+        layoutEditBar.setPadding(16, 16, 16, 16);
+        layoutEditBar.setVisibility(View.GONE);
+        LinearLayout editButtons = new LinearLayout(this);
+        editButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button editDoneBtn = new Button(this);
+        editDoneBtn.setText("LAYOUT DONE");
+        editDoneBtn.setOnClickListener(v -> { nativePlayUiSound(); exitLayoutEditor(); });
+        editButtons.addView(editDoneBtn);
+        Button handedBtn = new Button(this);
+        handedBtn.setText("LEFT/RIGHT HANDED");
+        handedBtn.setOnClickListener(v -> {
+            nativePlayUiSound();
+            boolean left = "1".equals(settingsMap.get("left_handed"));
+            setSetting("left_handed", left ? "0" : "1");
+        });
+        editButtons.addView(handedBtn);
+        layoutEditBar.addView(editButtons);
+        TextView editHint = new TextView(this);
+        editHint.setText("Drag a main button to move it; pinch it to resize. Changes save on release.");
+        editHint.setTextColor(Color.WHITE);
+        editHint.setTypeface(Typeface.MONOSPACE);
+        editHint.setTextSize(13f);
+        layoutEditBar.addView(editHint);
+        root.addView(layoutEditBar, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
+        titleOverlay.bringToFront();
+        settingsOverlay.bringToFront();
+        layoutEditBar.bringToFront();
+        showTitle();
+        actionBar.post(this::applyTouchLayout);
+    }
+
+    private void bindNormalButtons() {
+        fireButton.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.setPressed(true);
+                    nativeSetFire(true);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    v.setPressed(false);
+                    nativeSetFire(false);
+                    v.performClick();
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    v.setPressed(false);
+                    nativeSetFire(false);
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        targetButton.setOnClickListener(v -> { nativePlayUiSound(); nativeCycleTarget(); });
+        mapButton.setOnClickListener(v -> { nativePlayUiSound(); showMap(); });
+        dockButton.setOnClickListener(v -> activateDockButton());
+    }
+
+    private void bindEditButtons() {
+        bindEditButton(fireButton, 0);
+        bindEditButton(targetButton, 1);
+        bindEditButton(mapButton, 2);
+        bindEditButton(dockButton, 3);
+    }
+
+    private void bindEditButton(Button button, int index) {
+        String kx = "btn" + index + "_x";
+        String ky = "btn" + index + "_y";
+        String ks = "btn" + index + "_size";
+        final float[] start = new float[3];
+        final float[] down = new float[2];
+        final float[] startDist = new float[1];
+        final boolean[] pinch = new boolean[1];
+        button.setOnClickListener(null);
+        button.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    start[0] = parseSettingFloat(kx, 0.86f);
+                    start[1] = parseSettingFloat(ky, 0.5f);
+                    start[2] = parseSettingFloat(ks, 0.12f);
+                    down[0] = event.getRawX();
+                    down[1] = event.getRawY();
+                    pinch[0] = false;
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    if (event.getPointerCount() >= 2) {
+                        startDist[0] = dist(event, 0, 1);
+                        pinch[0] = true;
+                    }
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (event.getPointerCount() >= 2) {
+                        if (!pinch[0]) {
+                            startDist[0] = dist(event, 0, 1);
+                            pinch[0] = true;
+                        }
+                        float size = Math.max(0.08f, Math.min(0.28f,
+                                start[2] * dist(event, 0, 1) / Math.max(1f, startDist[0])));
+                        settingsMap.put(ks, String.format(Locale.US, "%.4f", size));
+                        applyTouchLayout();
+                    } else if (!pinch[0]) {
+                        int w = Math.max(1, actionBar.getWidth());
+                        int h = Math.max(1, actionBar.getHeight());
+                        float x = Math.max(0.03f, Math.min(0.97f,
+                                start[0] + (event.getRawX() - down[0]) / w));
+                        float y = Math.max(0.04f, Math.min(0.96f,
+                                start[1] + (event.getRawY() - down[1]) / h));
+                        settingsMap.put(kx, String.format(Locale.US, "%.4f", x));
+                        settingsMap.put(ky, String.format(Locale.US, "%.4f", y));
+                        applyTouchLayout();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    persistLayout(index);
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private static float dist(MotionEvent e, int a, int b) {
+        float dx = e.getX(a) - e.getX(b);
+        float dy = e.getY(a) - e.getY(b);
+        return (float) Math.hypot(dx, dy);
+    }
+
+    private void persistLayout(int index) {
+        nativeSetSetting("btn" + index + "_x", settingsMap.getOrDefault("btn" + index + "_x", "0.86"));
+        nativeSetSetting("btn" + index + "_y", settingsMap.getOrDefault("btn" + index + "_y", "0.5"));
+        nativeSetSetting("btn" + index + "_size", settingsMap.getOrDefault("btn" + index + "_size", "0.12"));
+        nativeSetSetting("layout_custom", "1");
+        reloadSettings();
+    }
+
+    private void showTitle() {
+        titleShowing = true;
+        if (titleOverlay != null) titleOverlay.setVisibility(View.VISIBLE);
+        nativeSetAudioPaused(true);
+    }
+
+    private void hideTitle() {
+        titleShowing = false;
+        if (titleOverlay != null) titleOverlay.setVisibility(View.GONE);
+        if (pauseOverlay == null || pauseOverlay.getVisibility() != View.VISIBLE) {
+            nativeSetAudioPaused(false);
+        }
+    }
+
+    private void showPauseMenu() {
+        if (titleOverlay != null && titleOverlay.getVisibility() == View.VISIBLE) return;
+        nativeSetFire(false);
+        nativeSetAudioPaused(true);
+        if (pauseOverlay != null) {
+            pauseOverlay.setVisibility(View.VISIBLE);
+            pauseOverlay.bringToFront();
+            layoutEditBar.bringToFront();
+        }
+    }
+
+    private void hidePauseMenu() {
+        if (pauseOverlay != null) pauseOverlay.setVisibility(View.GONE);
+        nativeSetAudioPaused(false);
+    }
+
+    private void openSettings(boolean fromPause) {
+        settingsOpenedFromPause = fromPause;
+        if (fromPause && pauseOverlay != null) pauseOverlay.setVisibility(View.GONE);
+        if (titleOverlay != null) titleOverlay.setVisibility(View.GONE);
+        buildSettingsRows();
+        settingsOverlay.setVisibility(View.VISIBLE);
+        settingsOverlay.bringToFront();
+        layoutEditBar.bringToFront();
+        nativeSetAudioPaused(true);
+    }
+
+    private void closeSettings() {
+        if (settingsOverlay != null) settingsOverlay.setVisibility(View.GONE);
+        if (settingsOpenedFromPause) {
+            if (pauseOverlay != null) {
+                pauseOverlay.setVisibility(View.VISIBLE);
+                pauseOverlay.bringToFront();
+                layoutEditBar.bringToFront();
+            }
+        } else if (titleShowing) {
+            if (titleOverlay != null) titleOverlay.setVisibility(View.VISIBLE);
+        } else {
+            nativeSetAudioPaused(false);
+        }
+    }
+
+    private void enterLayoutEditor() {
+        if (settingsOverlay != null) settingsOverlay.setVisibility(View.GONE);
+        if (pauseOverlay != null) pauseOverlay.setVisibility(View.GONE);
+        if (titleOverlay != null) titleOverlay.setVisibility(View.GONE);
+        layoutEditMode = true;
+        bindEditButtons();
+        layoutEditBar.setVisibility(View.VISIBLE);
+        layoutEditBar.bringToFront();
+        actionBar.setVisibility(View.VISIBLE);
+        applyTouchLayout();
+    }
+
+    private void exitLayoutEditor() {
+        layoutEditMode = false;
+        layoutEditBar.setVisibility(View.GONE);
+        bindNormalButtons();
+        reloadSettings();
+        settingsOverlay.setVisibility(View.VISIBLE);
+        settingsOverlay.bringToFront();
+        layoutEditBar.bringToFront();
+    }
+
+    private void buildSettingsRows() {
+        settingsRows.removeAllViews();
+        settingValueViews.clear();
+        String notice = nativeGetSettingsNotice();
+        settingsNoticeView.setText(notice.isEmpty() ? "" : "Settings notice: " + notice);
+        addSectionHeader("AUDIO");
+        addSeekRow("Master volume", "master_volume", 0f, 1f, true);
+        addSeekRow("Music volume", "music_volume", 0f, 1f, true);
+        addSeekRow("SFX volume", "sfx_volume", 0f, 1f, true);
+        addCheckRow("Mute all audio", "muted");
+        addSectionHeader("GRAPHICS (live; no restart)");
+        addSeekRow("Resolution scale", "render_scale", 0.5f, 1f, true);
+        addCheckRow("MSAA 2x (safe default: off)", "msaa");
+        addSeekRow("Starfield density", "star_density", 0f, 1f, true);
+        addSectionHeader("HUD & CONTROLS");
+        addSeekRow("HUD scale", "hud_scale", 0.5f, 1.5f, false);
+        addSeekRow("Touch sensitivity", "touch_sensitivity", 0.25f, 2f, false);
+        addSeekRow("Auto-aim assist strength", "aim_assist", 0f, 1f, true);
+        addCheckRow("Invert Y", "invert_y");
+        addSectionHeader("HANDEDNESS");
+        addCheckRow("Left-handed preset", "left_handed");
+        TextView mapping = new TextView(this);
+        mapping.setText("Controller (fixed mapping, remap deferred):\nA=Fire  B/R1=Cycle target  X/L1=Dock/Launch  Y=Map\nLeft stick=Steer  RT/RY=Throttle  D-pad=Throttle + steer");
+        mapping.setTextColor(Color.rgb(200, 220, 235));
+        mapping.setTypeface(Typeface.MONOSPACE);
+        mapping.setTextSize(13f);
+        mapping.setPadding(0, 16, 0, 16);
+        settingsRows.addView(mapping);
+    }
+
+    private void addSectionHeader(String title) {
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(Color.rgb(120, 220, 255));
+        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tv.setTextSize(14f);
+        tv.setPadding(0, 16, 0, 4);
+        settingsRows.addView(tv);
+    }
+
+    private void addSeekRow(String label, String key, float min, float max, boolean pct) {
+        float val = Math.max(min, Math.min(max, parseSettingFloat(key, min)));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView tv = new TextView(this);
+        tv.setTextColor(Color.WHITE);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextSize(14f);
+        settingValueViews.put(key, tv);
+        updateSeekLabel(tv, label, val, pct);
+        box.addView(tv);
+        SeekBar seek = new SeekBar(this);
+        seek.setMax(1000);
+        seek.setProgress(Math.round((val - min) / (max - min) * 1000f));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                float v = min + (max - min) * progress / 1000f;
+                updateSeekLabel(tv, label, v, pct);
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {
+                float v = min + (max - min) * sb.getProgress() / 1000f;
+                setSetting(key, String.format(Locale.US, "%.4f", v));
+                float clamped = parseSettingFloat(key, v);
+                updateSeekLabel(tv, label, clamped, pct);
+            }
+        });
+        box.addView(seek);
+        settingsRows.addView(box);
+    }
+
+    private static void updateSeekLabel(TextView tv, String label, float v, boolean pct) {
+        tv.setText(pct ? String.format(Locale.US, "%s: %d%%", label, Math.round(v * 100f))
+                : String.format(Locale.US, "%s: %.2fx", label, v));
+    }
+
+    private void addCheckRow(String label, String key) {
+        CheckBox cb = new CheckBox(this);
+        cb.setText(label);
+        cb.setTextColor(Color.WHITE);
+        cb.setTextSize(14f);
+        cb.setChecked("1".equals(settingsMap.getOrDefault(key, "0")));
+        cb.setOnCheckedChangeListener((b, checked) -> setSetting(key, checked ? "1" : "0"));
+        settingsRows.addView(cb);
+    }
+
+    private float parseSettingFloat(String key, float fallback) {
+        try {
+            String v = settingsMap.get(key);
+            return v == null ? fallback : Float.parseFloat(v);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private void reloadSettings() {
+        String text = nativeGetSettings();
+        settingsMap.clear();
+        if (text != null) {
+            for (String line : text.split("\n")) {
+                int eq = line.indexOf('=');
+                if (eq > 0) settingsMap.put(line.substring(0, eq), line.substring(eq + 1));
+            }
+        }
+        hudScale = Math.max(0.5f, Math.min(1.5f, parseSettingFloat("hud_scale", 1f)));
+        if (overlay != null) overlay.setTextSize(12f * hudScale);
+        if (markerView != null) markerView.setHudScale(hudScale);
+        applyTouchLayout();
+    }
+
+    private void setSetting(String key, String value) {
+        boolean ok = nativeSetSetting(key, value);
+        reloadSettings();
+        if (!ok) {
+            String notice = nativeGetSettingsNotice();
+            if (settingsNoticeView != null) settingsNoticeView.setText("Settings repaired: " + notice);
+            if (settingsRows != null && settingsRows.getChildCount() > 0) buildSettingsRows();
+        }
+        if (layoutEditBar != null && layoutEditBar.getVisibility() == View.VISIBLE) {
+            // Keep touched layout buttons in place after a handedness change.
+            applyTouchLayout();
+        }
+    }
+
+    private void applyTouchLayout() {
+        if (actionBar == null) return;
+        int w = actionBar.getWidth();
+        int h = actionBar.getHeight();
+        if (w <= 0 || h <= 0) {
+            actionBar.post(this::applyTouchLayout);
+            return;
+        }
+        float minDim = Math.min(w, h);
+        Button[] buttons = {fireButton, targetButton, mapButton, dockButton};
+        for (int i = 0; i < buttons.length; ++i) {
+            Button b = buttons[i];
+            if (b == null) continue;
+            float x = Math.max(0f, Math.min(1f, parseSettingFloat("btn" + i + "_x", 0.86f)));
+            float y = Math.max(0f, Math.min(1f, parseSettingFloat("btn" + i + "_y", 0.5f)));
+            float size = Math.max(0.08f, Math.min(0.28f,
+                    parseSettingFloat("btn" + i + "_size", 0.12f)));
+            int px = Math.max(72, Math.round(size * minDim));
+            int left = Math.max(0, Math.min(w - px, Math.round(x * w - px / 2f)));
+            int top = Math.max(0, Math.min(h - px, Math.round(y * h - px / 2f)));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px, px);
+            lp.leftMargin = left;
+            lp.topMargin = top;
+            b.setLayoutParams(lp);
+        }
+    }
+
     private static native void nativeSurfaceCreated(Surface surface, int width, int height);
     private static native void nativeSurfaceChanged(int width, int height);
     private static native void nativeSurfaceDestroyed();
@@ -1415,4 +1947,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native int nativeGetReputationVersion();
     private static native String nativeGetReputationData();
     private static native String nativeValidateImport(String rootPath);
+    private static native String nativeGetSettings();
+    private static native String nativeGetSettingsNotice();
+    private static native boolean nativeSetSetting(String key, String value);
+    private static native void nativeResetSettings();
+    private static native void nativeResetNewGame();
 }

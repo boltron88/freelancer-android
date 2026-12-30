@@ -469,6 +469,16 @@ void Mixer::setMasterVolume(float volume) {
     masterVolume_ = std::max(0.0f, std::min(1.0f, volume));
 }
 
+void Mixer::setMusicVolume(float volume) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    musicVolume_ = std::max(0.0f, std::min(1.0f, volume));
+}
+
+void Mixer::setSfxVolume(float volume) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    sfxVolume_ = std::max(0.0f, std::min(1.0f, volume));
+}
+
 void Mixer::setMuted(bool muted) {
     std::lock_guard<std::mutex> lock(mutex_);
     muted_ = muted;
@@ -515,8 +525,8 @@ void Mixer::render(float* out, int frames) {
                 voice.active = false;
                 break;
             }
-            out[i * 2] += clip.samples[voice.cursor * 2] * voice.leftGain * masterVolume_;
-            out[i * 2 + 1] += clip.samples[voice.cursor * 2 + 1] * voice.rightGain * masterVolume_;
+            out[i * 2] += clip.samples[voice.cursor * 2] * voice.leftGain * masterVolume_ * sfxVolume_;
+            out[i * 2 + 1] += clip.samples[voice.cursor * 2 + 1] * voice.rightGain * masterVolume_ * sfxVolume_;
             ++voice.cursor;
         }
     }
@@ -534,7 +544,7 @@ void Mixer::render(float* out, int frames) {
             loop.active = false;
             continue;
         }
-        const float gain = loop.gain * masterVolume_;
+        const float gain = loop.gain * masterVolume_ * sfxVolume_;
         for (int i = 0; i < frames; ++i) {
             if (loop.cursor >= static_cast<double>(clipFrames)) {
                 loop.cursor = std::fmod(loop.cursor, static_cast<double>(clipFrames));
@@ -555,11 +565,12 @@ void Mixer::render(float* out, int frames) {
         }
     }
 
-    for (auto& ring : streams_) {
+    for (std::size_t busIndex = 0; busIndex < streams_.size(); ++busIndex) {
+        auto& ring = streams_[busIndex];
         if (ring.bufferedFrames == 0 || ring.data.empty()) continue;
         const std::size_t available = std::min(frameCount, ring.bufferedFrames);
         if (!silent) {
-            const float gain = ring.gain * masterVolume_;
+            const float gain = ring.gain * masterVolume_ * (busIndex == 0 ? musicVolume_ : sfxVolume_);
             std::size_t read = ring.readFrame;
             std::size_t outFrame = 0;
             std::size_t remaining = available;

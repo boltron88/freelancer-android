@@ -70,14 +70,19 @@ commodities, factions, missions) with verified/total per category.
        system spawn UI NOT-STARTED; animated/palette textures, ship picker
        and general ship animation NOT-STARTED)
 - [ ] Touch orbit/fly; in-app diagnostics log
-      (touch flight VERIFIED TASK-0012; orbit/picker NOT-STARTED; diagnostics
-       log IMPLEMENTED-UNVERIFIED)
+      (touch flight VERIFIED TASK-0012; TASK-0030 touch layout edit drag +
+       left/right handed preset VERIFIED, pinch resize IMPLEMENTED-UNVERIFIED;
+       orbit/picker NOT-STARTED; diagnostics log IMPLEMENTED-UNVERIFIED)
 
 ## Front end
 - [ ] Intro, main menu, new/load game, options, credits, pause,
       death/respawn, MP character creation, server browser
       (TASK-0028: death screen/penalties/respawn at home base VERIFIED;
-       main menu/save-slot UI/MP NOT-STARTED; `reports/SESSION-0028.md`)
+       main menu/save-slot UI/MP NOT-STARTED; `reports/SESSION-0028.md`;
+       TASK-0030 title stub Continue/New Game confirm + pause menu
+       (Resume/Settings/Quit-to-title) VERIFIED on SM-S908E; campaign
+       start state deferred and labelled honestly; full main menu/load
+       slots/credits/MP NOT-STARTED; `reports/SESSION-0030.md`)
 
 ## Flight & navigation
 - [ ] Touch/controller/KBM flight, strafe, reverse, engine kill,
@@ -202,7 +207,9 @@ commodities, factions, missions) with verified/total per category.
         `music_li_space`, space ambience `zone_field_debris`, engine loop
         `engine_li_fighter_loop` with throttle pitch/gain, Manhattan docked
         `music_bar_generic03`; 1,620/1,620 retail MP3 WAV probes OK; host
-        CTest 14/14). Dialogue/comms MP3, base room ambience, other-system
+        CTest 14/14). TASK-0030 master/music/sfx volume + mute settings
+        persisted and wired to audio buses (audible loudness magnitude
+        IMPLEMENTED-UNVERIFIED). Dialogue/comms MP3, base room ambience, other-system
         device runs, 3D rolloff and audio focus ducking are NOT-STARTED or
         IMPLEMENTED-UNVERIFIED; video/particles/lighting/HUD fidelity
         NOT-STARTED.
@@ -225,4 +232,11 @@ commodities, factions, missions) with verified/total per category.
       soak + performance budgets per scene type
       (TASK-0018 app-private save `save.txt`: atomic tmp+rename, FNV-1a
       checksum, corrupt backup/restart unit-tested and device-verified;
-      export/import/backup UI and multiple save slots NOT-STARTED)
+      export/import/backup UI and multiple save slots NOT-STARTED; TASK-0030
+      settings screen + versioned `settings.txt` persistence/clamps/legacy-key
+      migration VERIFIED, corrupt settings reset preserving saves VERIFIED,
+      safe graphics defaults + live render-scale/MSAA apply VERIFIED, Reset
+      Settings preserving saves VERIFIED; HUD scale/invert-Y/sensitivity/
+      aim-assist persistence+wiring VERIFIED, perceptual magnitude
+      IMPLEMENTED-UNVERIFIED; full accessibility/soak NOT-STARTED;
+      `reports/SESSION-0030.md`)

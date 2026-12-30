@@ -138,6 +138,8 @@ public:
     std::size_t streamQueuedFrames(StreamBus bus) const;
 
     void setMasterVolume(float volume);
+    void setMusicVolume(float volume);
+    void setSfxVolume(float volume);
     void setMuted(bool muted);
     void setPaused(bool paused);
     float masterVolume() const;
@@ -186,6 +188,8 @@ private:
     Vec3 listenerPos_;
     Vec3 listenerRight_{1.0f, 0.0f, 0.0f};
     float masterVolume_ = 0.8f;
+    float musicVolume_ = 1.0f;
+    float sfxVolume_ = 1.0f;
     bool muted_ = false;
     bool paused_ = false;
     std::uint64_t played_ = 0;
