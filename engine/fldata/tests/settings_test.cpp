@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 
 using namespace fldata::settings;
@@ -73,7 +75,9 @@ int main() {
     assert(newer.reset && near(newer.value.renderScale, 1.0f));
 
     // File load/save: corrupt file backed up, save file untouched.
-    const std::string dir = "/data/data/com.termux/files/usr/tmp/opencode";
+    const char* tmpDir = std::getenv("TMPDIR");
+    const std::string dir = std::string(tmpDir && *tmpDir ? tmpDir : "/tmp") + "/fldata-settings-test";
+    std::filesystem::create_directories(dir);
     const std::string path = dir + "/settings_test.txt";
     const std::string save = dir + "/settings_test_save.txt";
     { std::ofstream o(path); o << "version=1\nmaster_volume=notnum\n"; }
