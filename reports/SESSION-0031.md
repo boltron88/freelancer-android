@@ -119,4 +119,7 @@ Command: `./build-host/campaign_census "$FREELANCER_ROOT"` (evidence
 - `reports/screenshots/session-0031/` (11 PNGs)
 
 ## GitHub Actions
-Pending push (recorded in next commit).
+- **VERIFIED** — Run `52694432551` on commit `8924301`: `host-tests` success
+  (CMake build + CTest 21/21) and `build` success (debug APK + artifact).
+- TASK-0029 run `52655193052` on commit `eb13eb7`: `host-tests` success
+  (20/20), `build` success.
