@@ -142,3 +142,6 @@ Commands checked:
   existing controller mapping doc untouched).
 - Full accessibility/audio focus ducking/base room ambience etc remain
   NOT-STARTED (outside Issue #30 scope).
+
+## GitHub Actions
+- **VERIFIED** — run `52677285036` on commit `2a20514`: `host-tests` passed (CMake build + CTest **21/21**) and `build` passed (debug APK + artifact upload).
