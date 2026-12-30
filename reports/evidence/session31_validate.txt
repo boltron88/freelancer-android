@@ -1,0 +1,20 @@
+missions=14 objectives=395 triggers=2984 dialog_sets=231 dialog_lines=733
+DATA/MISSIONS/M01A/m01a.ini title=1 reward=2000 objectives=17 triggers=254 dialogs=24 lines=80
+DATA/MISSIONS/M01B/m01b.ini title=22000 reward=0 objectives=22 triggers=183 dialogs=22 lines=56
+DATA/MISSIONS/M02/m02.ini title= reward=0 objectives=29 triggers=171 dialogs=25 lines=95
+DATA/MISSIONS/M03/m03.ini title= reward=0 objectives=23 triggers=207 dialogs=18 lines=48
+DATA/MISSIONS/M04/m04.ini title= reward=0 objectives=27 triggers=307 dialogs=23 lines=61
+DATA/MISSIONS/M05/m05.ini title=1 reward=0 objectives=30 triggers=189 dialogs=0 lines=0
+DATA/MISSIONS/M06/m06.ini title=1 reward=0 objectives=52 triggers=333 dialogs=7 lines=22
+DATA/MISSIONS/M07/m07.ini title= reward=0 objectives=30 triggers=215 dialogs=35 lines=104
+DATA/MISSIONS/M08/m08.ini title= reward=0 objectives=17 triggers=79 dialogs=9 lines=50
+DATA/MISSIONS/M09/m09.ini title= reward=0 objectives=19 triggers=129 dialogs=8 lines=32
+DATA/MISSIONS/M10/m10.ini title= reward=0 objectives=58 triggers=408 dialogs=17 lines=48
+DATA/MISSIONS/M11/m11.ini title= reward=0 objectives=31 triggers=185 dialogs=12 lines=48
+DATA/MISSIONS/M12/m12.ini title= reward=0 objectives=18 triggers=174 dialogs=9 lines=24
+DATA/MISSIONS/M13/m13.ini title= reward=0 objectives=22 triggers=150 dialogs=22 lines=65
+resolved_objectives=395
+opening[0] mlog_job ids=21810 text=[Look for a Job in the Bar] retail=yes
+opening[1] mlog_juni ids=21815 text=[Talk to Jun'ko Zane] retail=yes
+opening[2] mlog_equip ids=21820 text=[Meet Jun'ko at the Equipment Dealer] retail=yes
+opening[3] mlog_54747 ids=21825 text=[Launch to Space] retail=yes

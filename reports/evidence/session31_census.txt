@@ -1,0 +1,121 @@
+missions=14
+[conditions] verb total | M01A
+cnd_baseenter 46 | 2 *M01A*
+cnd_baseexit 8 | 1 *M01A*
+cnd_cargoscanned 1 | 0
+cnd_charselect 5 | 1 *M01A*
+cnd_commcomplete 611 | 46 *M01A*
+cnd_destroyed 310 | 10 *M01A*
+cnd_distcircle 41 | 0
+cnd_distship 209 | 21 *M01A*
+cnd_distvec 159 | 3 *M01A*
+cnd_distveclbl 2 | 0
+cnd_enclaunched 6 | 0
+cnd_hasmsn 2 | 0
+cnd_healthdec 55 | 0
+cnd_inspace 15 | 0
+cnd_intradelane 3 | 0
+cnd_inzone 2 | 0
+cnd_jumpincomplete 1 | 0
+cnd_launchcomplete 19 | 0
+cnd_locenter 38 | 3 *M01A*
+cnd_locexit 7 | 0
+cnd_lootacquired 2 | 0
+cnd_msnresponse 27 | 2 *M01A*
+cnd_npcsystementer 27 | 2 *M01A*
+cnd_playerlaunch 20 | 0
+cnd_playermaneuver 10 | 6 *M01A*
+cnd_popupdialog 4 | 3 *M01A*
+cnd_projhit 66 | 6 *M01A*
+cnd_projhitshiptolbl 6 | 0
+cnd_rtcdone 2 | 2 *M01A*
+cnd_spaceenter 79 | 4 *M01A*
+cnd_spaceexit 8 | 2 *M01A*
+cnd_systementer 20 | 0
+cnd_systemexit 28 | 0
+cnd_tetherbroke 5 | 0
+cnd_timer 401 | 63 *M01A*
+cnd_tlentered 35 | 7 *M01A*
+cnd_tlexited 33 | 7 *M01A*
+cnd_true 569 | 47 *M01A*
+cnd_watchtrigger 100 | 16 *M01A*
+cnd_watchvibe 3 | 0
+[actions] verb total | M01A
+act_acttrig 3246 | 264 *M01A*
+act_addambient 4 | 3 *M01A*
+act_addrtc 68 | 5 *M01A*
+act_adjacct 16 | 1 *M01A*
+act_adjhealth 91 | 2 *M01A*
+act_callthorn 70 | 11 *M01A*
+act_changestate 118 | 6 *M01A*
+act_cloak 333 | 11 *M01A*
+act_deacttrig 1109 | 97 *M01A*
+act_debugmsg 16 | 3 *M01A*
+act_destroy 93 | 13 *M01A*
+act_disableenc 4 | 0
+act_disablefriendlyfire 6 | 0
+act_disabletradelane 8 | 1 *M01A*
+act_dockrequest 3 | 0
+act_enableenc 4 | 1 *M01A*
+act_enablemaneuver 21 | 10 *M01A*
+act_ethercomm 236 | 13 *M01A*
+act_forceland 3 | 1 *M01A*
+act_gcsclamp 20 | 3 *M01A*
+act_givemb 1 | 0
+act_givennobjs 20 | 1 *M01A*
+act_giveobjlist 1017 | 76 *M01A*
+act_hostileclamp 4 | 3 *M01A*
+act_invulnerable 408 | 25 *M01A*
+act_jumper 30 | 0
+act_lightfuse 138 | 11 *M01A*
+act_lockdock 187 | 5 *M01A*
+act_lockmaneuvers 53 | 6 *M01A*
+act_markobj 345 | 18 *M01A*
+act_moveplayer 100 | 11 *M01A*
+act_nagclamp 14 | 5 *M01A*
+act_nagdistleaving 108 | 6 *M01A*
+act_nagdisttowards 91 | 2 *M01A*
+act_naggreet 2 | 1 *M01A*
+act_nagoff 192 | 13 *M01A*
+act_nnids 115 | 9 *M01A*
+act_nnpath 17 | 0
+act_playercandock 150 | 15 *M01A*
+act_playercantradelane 58 | 8 *M01A*
+act_playerenemyclamp 78 | 2 *M01A*
+act_playmusic 263 | 15 *M01A*
+act_playsoundeffect 28 | 3 *M01A*
+act_pobjidle 42 | 6 *M01A*
+act_popupdialog 18 | 12 *M01A*
+act_randompop 78 | 6 *M01A*
+act_randompopsphere 33 | 1 *M01A*
+act_relocateship 70 | 23 *M01A*
+act_removeambient 4 | 3 *M01A*
+act_removecargo 2 | 0
+act_removertc 31 | 3 *M01A*
+act_revertcam 38 | 7 *M01A*
+act_rpopattclamp 11 | 3 *M01A*
+act_rpoptlattacksenabled 2 | 0
+act_save 36 | 2 *M01A*
+act_sendcomm 512 | 29 *M01A*
+act_setinitialplayerpos 29 | 0
+act_setlifetime 86 | 12 *M01A*
+act_setnnhidden 45 | 2 *M01A*
+act_setnnobj 565 | 29 *M01A*
+act_setnnstate 204 | 1 *M01A*
+act_setoffer 37 | 2 *M01A*
+act_setorient 1 | 0
+act_setpriority 25 | 0
+act_setrep 181 | 0
+act_setshipandloadout 2 | 2 *M01A*
+act_settitle 32 | 2 *M01A*
+act_setvibe 577 | 45 *M01A*
+act_setvibelbl 397 | 37 *M01A*
+act_setvibelbltoship 686 | 42 *M01A*
+act_setvibeofferbasehack 10 | 0
+act_setvibeshiptolbl 325 | 22 *M01A*
+act_spawnformation 330 | 13 *M01A*
+act_spawnloot 4 | 1 *M01A*
+act_spawnship 455 | 62 *M01A*
+act_spawnsolar 194 | 5 *M01A*
+act_startdialog 251 | 26 *M01A*
+act_staticcam 2 | 0

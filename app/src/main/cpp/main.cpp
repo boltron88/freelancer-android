@@ -15,6 +15,7 @@
 #include "fldata/ini.h"
 #include "fldata/jump.h"
 #include "fldata/material.h"
+#include "fldata/newgame.h"
 #include "fldata/npc.h"
 #include "fldata/population.h"
 #include "fldata/resource.h"
@@ -144,6 +145,12 @@ std::string g_barBase;
 int g_barVersion = 0;
 std::unordered_map<std::string, unsigned> g_barVisits;
 std::string g_dockedBase;
+fldata::campaign::Mission g_campaignMission;
+fldata::newgame::NewCharacter g_newCharacter;
+fldata::campaign::Interpreter g_campaignInterpreter;
+bool g_campaignDataLoaded = false;
+bool g_campaignInitialized = false;
+std::string g_campaignDockBase;
 int g_targetAttitude = 0;
 
 static const char* attitudeLabel(fldata::faction::Attitude a);
@@ -157,7 +164,6 @@ std::vector<fldata::mission::Offer> g_missionOffers;
 int g_missionVersion = 0;
 int g_pendingMissionAction = -1;
 int g_pendingMissionOffer = -1;
-std::atomic<int> g_pendingCampaignAction{0};
 std::vector<fldata::dealer::ShipOffer> g_shipOffers;
 std::vector<fldata::dealer::EquipOffer> g_equipOffers;
 std::string g_dealerBase;
@@ -1019,7 +1025,7 @@ std::string campaignLineFor(const std::string& mission, int stage) {
     const auto& obj = fldata::campaign::openingObjective(static_cast<unsigned>(stage));
     return "CAMPAIGN M01A [" + std::to_string(stage + 1) + "/4]: " +
            resolveResourceName(obj.textId, obj.fallback) +
-           " (STORY button at a docked base)";
+           " (at a docked base)";
 }
 
 std::string sanitizeMapField(std::string text) {
@@ -3303,14 +3309,131 @@ static void applyMissionTargetNamesLocked() {
 }
 
 // Caller holds g_tradeMutex.
+static void ensureCampaignDataLocked(fldata::Vfs& vfs) {
+    if (g_campaignDataLoaded) return;
+    fldata::resource::NameResolver names;
+    std::string err;
+    fldata::campaign::loadMission(vfs, "DATA/MISSIONS/M01A/m01a.ini", names,
+                                  g_campaignMission, &err);
+    fldata::newgame::loadNewCharacter(vfs, g_newCharacter, &err);
+    g_campaignDataLoaded = true;
+}
+
+static bool campaignEqualsCI(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) !=
+            std::tolower(static_cast<unsigned char>(b[i])))
+            return false;
+    }
+    return true;
+}
+
+static std::string campaignCueSpec(const fldata::campaign::DialogueCue& cue) {
+    if (cue.kind.empty()) return {};
+    return cue.kind + ":" + cue.speaker + ":" + std::to_string(cue.titleId) +
+           ":" + std::to_string(cue.textId);
+}
+
+static bool parseCampaignCueSpec(const std::string& spec,
+                                 fldata::campaign::DialogueCue& cue) {
+    if (spec.empty()) return false;
+    std::size_t p1 = spec.find(':');
+    std::size_t p2 = p1 == std::string::npos ? p1 : spec.find(':', p1 + 1);
+    std::size_t p3 = p2 == std::string::npos ? p2 : spec.find(':', p2 + 1);
+    if (p1 == std::string::npos || p2 == std::string::npos ||
+        p3 == std::string::npos)
+        return false;
+    cue = {};
+    cue.kind = spec.substr(0, p1);
+    cue.speaker = spec.substr(p1 + 1, p2 - p1 - 1);
+    cue.titleId = std::atoi(spec.substr(p2 + 1, p3 - p2 - 1).c_str());
+    cue.textId = std::atoi(spec.substr(p3 + 1).c_str());
+    return true;
+}
+
+static void campaignSyncToPlayerLocked() {
+    g_playerState.campaignMission = "M01A";
+    g_playerState.campaignStage =
+        static_cast<int>(g_campaignInterpreter.openingStage());
+    g_playerState.campaignObjective = g_campaignInterpreter.currentObjective();
+    g_playerState.campaignActiveTriggers =
+        g_campaignInterpreter.serializeActive();
+    g_playerState.campaignPendingPopup =
+        campaignCueSpec(g_campaignInterpreter.cue());
+}
+
+static void campaignInitLocked(fldata::Vfs& vfs, bool freshGame) {
+    ensureCampaignDataLocked(vfs);
+    if (freshGame) {
+        g_campaignInterpreter.init(g_campaignMission, &vfs);
+        g_campaignInterpreter.startNewGame(g_newCharacter.base.empty()
+                                               ? "Li01_01_Base"
+                                               : g_newCharacter.base);
+        g_campaignInitialized = true;
+        g_campaignDockBase.clear();
+        campaignSyncToPlayerLocked();
+        return;
+    }
+    if (!g_campaignInitialized) {
+        g_campaignInterpreter.init(g_campaignMission, &vfs);
+        g_campaignInitialized = true;
+        if (!g_playerState.campaignObjective.empty() ||
+            !g_playerState.campaignActiveTriggers.empty() ||
+            !g_playerState.campaignPendingPopup.empty()) {
+            g_campaignInterpreter.restoreObjective(
+                g_playerState.campaignObjective);
+            g_campaignInterpreter.restoreActive(
+                g_playerState.campaignActiveTriggers);
+            fldata::campaign::DialogueCue cue;
+            if (parseCampaignCueSpec(g_playerState.campaignPendingPopup, cue)) {
+                g_campaignInterpreter.restoreCue(cue);
+            }
+        } else if (g_playerState.campaignStage > 0) {
+            g_campaignInterpreter.restoreObjective(
+                fldata::campaign::openingObjective(
+                    static_cast<unsigned>(g_playerState.campaignStage))
+                    .nickname);
+        } else {
+            g_campaignInterpreter.startNewGame(
+                g_newCharacter.base.empty() ? "Li01_01_Base"
+                                            : g_newCharacter.base);
+        }
+    }
+}
+
+static void campaignSaveLocked() {
+    campaignSyncToPlayerLocked();
+    savePlayerStateLocked();
+}
+
+// Caller holds g_tradeMutex.
 static void resetNewGameLocked(fldata::Vfs& vfs, const std::string& notice) {
+    ensureCampaignDataLocked(vfs);
     int credits = fldata::trade::loadStartingCredits(vfs);
     // newcharacter.ini carries the new-game package money; fallback only if data is missing.
     if (credits <= 0) credits = 2000;
+    if (g_newCharacter.money > 0) credits = g_newCharacter.money;
     g_playerState = fldata::trade::PlayerState{};
+    const std::string initBase =
+        g_newCharacter.base.empty() ? "Li01_01_Base" : g_newCharacter.base;
+    if (!g_newCharacter.ship.empty()) g_playerState.shipNick = g_newCharacter.ship;
+    g_campaignInterpreter.init(g_campaignMission, &vfs);
+    g_campaignInterpreter.startNewGame(initBase);
+    g_campaignInitialized = true;
+    g_campaignDockBase.clear();
+    campaignSyncToPlayerLocked();
     g_playerState.credits = credits;
     g_playerState.system = "Li01";
+    g_playerState.docked = true;
+    g_playerState.station = initBase;
+    g_playerState.homeSystem = "Li01";
+    g_playerState.homeStation = initBase;
     g_playerState.reputation = g_factions.startingReputation();
+    g_cargoCapacity = fldata::trade::loadCargoCapacity(
+        vfs, g_playerState.shipNick.empty() ? "bw_fighter"
+                                            : g_playerState.shipNick);
+    if (g_cargoCapacity <= 0) g_cargoCapacity = 20;
     g_tradeNotice = notice;
     g_repNotice.clear();
     g_barNotice.clear();
@@ -3347,11 +3470,11 @@ static bool loadTradeStateFromDiskLocked(fldata::Vfs& vfs) {
             std::rename(path.c_str(), backup.c_str());
             LOGI("save: corrupt save rejected (backup %s), starting new game", backup.c_str());
             resetNewGameLocked(vfs, "Save corrupted - started new game");
-            return false;
+            return true;
         }
     }
     resetNewGameLocked(vfs, "");
-    return false;
+    return true;
 }
 
 // Places a respawn point outside a docked base, facing it.
@@ -3836,20 +3959,33 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
     }
     bool missionDirty = false;
     bool campaignDirty = false;
-    // M01A opening sequence: each STORY press advances one retail objective.
-    if (g_pendingCampaignAction.exchange(0) != 0) {
-        if (docked && g_playerState.campaignMission == "M01A" &&
-            g_playerState.campaignStage >= 0 && g_playerState.campaignStage < 3) {
-            ++g_playerState.campaignStage;
-            campaignDirty = true;
-            LOGI("campaign: stage=%d", g_playerState.campaignStage);
+    if (vfs) {
+        campaignInitLocked(*vfs, false);
+        if (prevDocked && !docked && !g_campaignDockBase.empty()) {
+            campaignDirty |= g_campaignInterpreter.dispatch(
+                "BaseExit", g_campaignDockBase);
+            g_campaignDockBase.clear();
+            LOGI("campaign: BaseExit -> objective=%s",
+                 g_campaignInterpreter.currentObjective().c_str());
         }
-    }
-    if (prevDocked && !docked && g_playerState.campaignMission == "M01A" &&
-        g_playerState.campaignStage == 3) {
-        g_playerState.campaignStage = 4;
-        campaignDirty = true;
-        LOGI("campaign: launch complete");
+        if (docked && (g_campaignDockBase.empty() ||
+                       !campaignEqualsCI(base, g_campaignDockBase))) {
+            campaignDirty |= g_campaignInterpreter.dispatch("BaseEnter", base);
+            LOGI("campaign: BaseEnter %s -> objective=%s cue=%s", base.c_str(),
+                 g_campaignInterpreter.currentObjective().c_str(),
+                 g_campaignInterpreter.cue().kind.c_str());
+            g_campaignDockBase = base;
+        }
+        if (docked && campaignEqualsCI(base, "Li01_01_Base") &&
+            campaignEqualsCI(g_campaignInterpreter.currentObjective(), "mlog_job") &&
+            !g_campaignInterpreter.hasCue()) {
+            campaignDirty |= g_campaignInterpreter.dispatch("LocEnter", "Bar",
+                                                            base);
+            LOGI("campaign: LocEnter Bar -> objective=%s cue=%s",
+                 g_campaignInterpreter.currentObjective().c_str(),
+                 g_campaignInterpreter.cue().kind.c_str());
+        }
+        campaignSyncToPlayerLocked();
     }
     // Combat kills reported by the NPC event loop since the previous frame.
     std::vector<std::string> kills;
@@ -4630,33 +4766,45 @@ void renderThread(ANativeWindow* window) {
                 std::string newModel = activeModelPath;
                 std::string newMat = activeMaterialPath;
                 std::string home = "Li01";
+                std::string startBase = "Li01_01_Base";
                 {
                     std::lock_guard<std::mutex> lock(g_tradeMutex);
+                    ensureCampaignDataLocked(*sceneVfs);
+                    if (!g_newCharacter.base.empty())
+                        startBase = g_newCharacter.base;
                     g_playerState = fldata::trade::PlayerState{};
-                    g_playerState.credits = 2000;
+                    g_playerState.credits =
+                        g_newCharacter.money > 0 ? g_newCharacter.money : 2000;
                     g_playerState.system = home;
+                    g_playerState.shipNick =
+                        g_newCharacter.ship.empty() ? "ge_fighter"
+                                                    : g_newCharacter.ship;
+                    g_playerState.docked = true;
+                    g_playerState.station = startBase;
+                    g_playerState.homeSystem = home;
+                    g_playerState.homeStation = startBase;
                     g_playerState.reputation = g_factions.startingReputation();
-                    g_tradeNotice = "New game started (campaign start deferred)";
+                    g_campaignInterpreter.startNewGame(startBase);
+                    g_campaignInterpreter.dispatch("BaseEnter", startBase);
+                    g_campaignDockBase = startBase;
+                    campaignSyncToPlayerLocked();
+                    g_campaignInitialized = true;
                     applyLoadoutStateLocked(*sceneVfs, &newModel, &newMat);
                     savePlayerStateLocked();
                 }
                 float spawnPos[3] = {0, 300, 2400};
                 float spawnYaw = 0.0f;
-                if (loadScene(r, *sceneVfs, *sceneAssets, newModel, newMat, home, "Li01_08",
+                if (loadScene(r, *sceneVfs, *sceneAssets, newModel, newMat, home, startBase,
                               false, false, false, spawnPos, spawnYaw)) {
                     activeModelPath = newModel;
                     activeMaterialPath = newMat;
                     applySavedPlayerState(r);
                     {
                         std::lock_guard<std::mutex> lock(g_flightMutex);
-                        g_flight = fldata::flight::State{};
-                        for (int a = 0; a < 3; ++a) g_flight.pos[a] = spawnPos[a];
-                        g_flight.yaw = spawnYaw;
-                        g_targetIndex = -1;
+                        g_targetIndex = g_dock.targetIndex;
                         g_tradelane = fldata::tradelane::TransitState{};
-                        g_dock = fldata::docking::State{};
                     }
-                    LOGI("new game: reset to Li01");
+                    LOGI("new game: reset to Li01 docked at %s", startBase.c_str());
                 } else {
                     LOGE("new game: failed to load Li01");
                 }
@@ -5231,31 +5379,80 @@ Java_com_freelancer_android_MainActivity_nativeGetMissionVersion(JNIEnv*, jclass
     return g_missionVersion;
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_freelancer_android_MainActivity_nativeCampaignAction(JNIEnv*, jclass) {
-    g_pendingCampaignAction.store(1);
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_freelancer_android_MainActivity_nativeCampaignAction(JNIEnv*, jclass,
+                                                              jint action) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    if (!g_campaignInitialized) return JNI_FALSE;
+    bool ok = true;
+    if (action == 1) {
+        ok = g_campaignInterpreter.dispatch("CharSelect", "juni", "Bar",
+                                            g_campaignDockBase);
+    } else if (action == 2) {
+        ok = g_campaignInterpreter.presentOffer();
+    } else if (action == 3) {
+        ok = g_campaignInterpreter.dispatch("PopUpDialogClose", "CLOSE");
+    } else if (action == 4) {
+        ok = g_campaignInterpreter.dispatch("MsnResponse", "accept");
+    } else if (action == 5) {
+        ok = g_campaignInterpreter.dispatch("MsnResponse", "reject");
+    } else {
+        ok = false;
+    }
+    campaignSaveLocked();
+    if (ok) {
+        const auto& cue = g_campaignInterpreter.cue();
+        LOGI("campaign: action=%d objective=%s cue=%s/%s", action,
+             g_campaignInterpreter.currentObjective().c_str(), cue.kind.c_str(),
+             cue.speaker.c_str());
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_freelancer_android_MainActivity_nativeGetCampaignInfo(JNIEnv* env, jclass) {
-    std::string mission;
-    int stage = 0;
-    {
-        std::lock_guard<std::mutex> lock(g_tradeMutex);
-        mission = g_playerState.campaignMission;
-        stage = g_playerState.campaignStage;
-    }
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
     std::string text = "STORY M01A: ";
-    if (fldata::campaign::openingComplete(static_cast<unsigned>(stage))) {
+    unsigned stage = g_campaignInterpreter.openingStage();
+    if (!g_campaignInterpreter.currentObjective().empty())
+        stage = g_campaignInterpreter.openingStage();
+    else if (g_playerState.campaignStage > 0)
+        stage = static_cast<unsigned>(g_playerState.campaignStage);
+    if (fldata::campaign::openingComplete(stage)) {
         text += "opening complete (sandbox continues in the Job Board).";
     } else {
-        const auto& obj =
-            fldata::campaign::openingObjective(static_cast<unsigned>(stage));
-        text += "objective " + std::to_string(stage + 1) + "/4 - " +
-                resolveResourceName(obj.textId, obj.fallback);
-        text += "\nPress STORY to advance at a docked base; Undock during 'Launch to Space' to finish.";
+        const auto& obj = fldata::campaign::openingObjective(stage);
+        std::string objective = resolveResourceName(obj.textId, obj.fallback);
+        text += "objective " + std::to_string(stage + 1) + "/4 - " + objective;
     }
     return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetCampaignDialogue(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    const auto& cue = g_campaignInterpreter.cue();
+    if (cue.kind.empty()) return env->NewStringUTF("");
+    std::string title = cue.titleId >= 0
+                            ? resolveResourceName(cue.titleId, "")
+                            : std::string();
+    std::string body = cue.textId >= 0
+                           ? resolveResourceName(cue.textId, "")
+                           : std::string();
+    std::string out = cue.kind + "|" + cue.speaker + "|" + title + "|" + body;
+    return env->NewStringUTF(out.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetCampaignActions(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(g_tradeMutex);
+    auto specs = g_campaignInterpreter.actionSpecs();
+    std::string out;
+    for (const auto& s : specs) {
+        if (!out.empty()) out += "\n";
+        out += s;
+    }
+    return env->NewStringUTF(out.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL

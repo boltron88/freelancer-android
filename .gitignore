@@ -28,3 +28,6 @@ captures/
 .env
 *.log
 .DS_Store
+
+# Local host engine build
+build-host/

@@ -80,9 +80,11 @@ commodities, factions, missions) with verified/total per category.
       (TASK-0028: death screen/penalties/respawn at home base VERIFIED;
        main menu/save-slot UI/MP NOT-STARTED; `reports/SESSION-0028.md`;
        TASK-0030 title stub Continue/New Game confirm + pause menu
-       (Resume/Settings/Quit-to-title) VERIFIED on SM-S908E; campaign
-       start state deferred and labelled honestly; full main menu/load
-       slots/credits/MP NOT-STARTED; `reports/SESSION-0030.md`)
+       (Resume/Settings/Quit-to-title) VERIFIED on SM-S908E; TASK-0031
+       New Game resets save and starts M01A at Planet Manhattan with
+       `newcharacter.ini` package/credits/base VERIFIED; full main
+       menu/load slots/credits/MP NOT-STARTED; `reports/SESSION-0030.md`,
+       `reports/SESSION-0031.md`)
 
 ## Flight & navigation
 - [ ] Touch/controller/KBM flight, strafe, reverse, engine kill,
@@ -188,12 +190,15 @@ commodities, factions, missions) with verified/total per category.
       (TASK-0029 campaign spike VERIFIED scope: `fldata::campaign` parses
       14/14 retail mission scripts — 395 objectives / 2984 triggers /
       231 dialog sets / 733 dialog lines, 395/395 objective ids resolved;
-      M01A 4-objective opening hook (`STORY` at docked base, launch
-      completes, save v7 `campaign_mission`/`campaign_stage`, v1-v6
-      migration, in-flight HUD line) verified on SM-S908E and after
-      force-stop/relaunch; see `docs/CAMPAIGN.md`, `reports/SESSION-0029.md`.
-      Trigger/dialogue/cutscene execution, M01B, M02–M13, fail states and
-      post-campaign transition NOT-STARTED)
+      TASK-0031 bounded trigger interpreter replaces STORY button:
+      M01A opening popup/room/bar/offer/decline/re-offer/accept/launch
+      flow trigger-driven on SM-S908E, dialogue cards resolved from
+      retail resources with speaker (`juni`), new-game start state from
+      `newcharacter.ini`, save v8 campaign fields with v1-v7 migration;
+      verb census in `reports/evidence/session31_census.txt`; see
+      `docs/CAMPAIGN.md`, `reports/SESSION-0031.md`. Remaining scripted
+      beats after opening, M01B, M02–M13, THN/RTC cutscenes, voices,
+      fail states/checkpoints and post-campaign transition NOT-STARTED)
 - [ ] Mission matrix: autopilot test + manual playthrough each
 
 ## Audio & presentation

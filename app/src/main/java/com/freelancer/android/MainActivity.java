@@ -89,6 +89,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private TextView dealerInfoView;
     private LinearLayout dealerRows;
     private TextView campaignInfoView;
+    private LinearLayout campaignActionsRow;
+    private String campaignActionsCache = "";
+    private FrameLayout dialogueOverlay;
+    private TextView dialogueHeader;
+    private TextView dialogueBody;
+    private Button dialogueAccept;
+    private Button dialogueDecline;
+    private Button dialogueClose;
+    private String dialogueCache = "";
     private TextView barInfoView;
     private LinearLayout barRows;
     private LinearLayout repRows;
@@ -434,13 +443,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 nativePlayUiSound();
                 dealerMode = dealerMode == 2 ? 0 : 2;
                 dealerVersion = -1;
+                if (dealerMode == 2) {
+                    String actions = nativeGetCampaignActions();
+                    if (actions != null && actions.contains("EQUIP DEALER")) {
+                        nativeCampaignAction(2);
+                    }
+                }
                 refreshDealerUi();
-            });
-            Button storyButton = new Button(this);
-            storyButton.setText("STORY");
-            storyButton.setOnClickListener(v -> {
-                nativePlayUiSound();
-                nativeCampaignAction();
                 refreshTradeUi();
             });
             Button bribeButton = new Button(this);
@@ -461,7 +470,6 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             });
             dealerButtons.addView(shipDealerButton);
             dealerButtons.addView(equipDealerButton);
-            dealerButtons.addView(storyButton);
             dealerButtons.addView(bribeButton);
             dealerButtons.addView(repButton);
             scrollContent.addView(dealerButtons);
@@ -471,6 +479,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             campaignInfoView.setTextSize(14f);
             campaignInfoView.setPadding(0, 8, 0, 8);
             scrollContent.addView(campaignInfoView);
+            campaignActionsRow = new LinearLayout(this);
+            campaignActionsRow.setOrientation(LinearLayout.HORIZONTAL);
+            campaignActionsRow.setVisibility(View.GONE);
+            scrollContent.addView(campaignActionsRow);
             dealerInfoView = new TextView(this);
             dealerInfoView.setTextColor(Color.WHITE);
             dealerInfoView.setTypeface(Typeface.MONOSPACE);
@@ -525,6 +537,60 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             mapView.setVisibility(View.GONE);
             mapView.setOnCloseListener(this::hideMap);
             root.addView(mapView, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+
+            dialogueOverlay = new FrameLayout(this);
+            dialogueOverlay.setBackgroundColor(0xCC000000);
+            dialogueOverlay.setVisibility(View.GONE);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundColor(0xFF263238);
+            card.setPadding(36, 28, 36, 28);
+            dialogueHeader = new TextView(this);
+            dialogueHeader.setTextColor(Color.YELLOW);
+            dialogueHeader.setTextSize(16f);
+            dialogueHeader.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(dialogueHeader);
+            dialogueBody = new TextView(this);
+            dialogueBody.setTextColor(Color.WHITE);
+            dialogueBody.setTextSize(15f);
+            dialogueBody.setPadding(0, 14, 0, 18);
+            card.addView(dialogueBody);
+            LinearLayout dialogueButtons = new LinearLayout(this);
+            dialogueButtons.setOrientation(LinearLayout.HORIZONTAL);
+            dialogueAccept = new Button(this);
+            dialogueAccept.setText("ACCEPT");
+            dialogueAccept.setOnClickListener(v -> {
+                nativePlayUiSound();
+                nativeCampaignAction(4);
+                refreshTradeUi();
+            });
+            dialogueDecline = new Button(this);
+            dialogueDecline.setText("DECLINE");
+            dialogueDecline.setOnClickListener(v -> {
+                nativePlayUiSound();
+                nativeCampaignAction(5);
+                refreshTradeUi();
+            });
+            dialogueClose = new Button(this);
+            dialogueClose.setText("CLOSE");
+            dialogueClose.setOnClickListener(v -> {
+                nativePlayUiSound();
+                nativeCampaignAction(3);
+                refreshTradeUi();
+            });
+            dialogueButtons.addView(dialogueAccept);
+            dialogueButtons.addView(dialogueDecline);
+            dialogueButtons.addView(dialogueClose);
+            card.addView(dialogueButtons);
+            FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER);
+            cardParams.setMargins(24, 24, 24, 24);
+            dialogueOverlay.addView(card, cardParams);
+            root.addView(dialogueOverlay, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -1258,7 +1324,75 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private void refreshCampaignUi() {
+        if (campaignActionsRow != null) {
+            String actions = nativeGetCampaignActions();
+            if (actions == null) actions = "";
+            if (!actions.equals(campaignActionsCache)) {
+                campaignActionsCache = actions;
+                campaignActionsRow.removeAllViews();
+                if (actions.isEmpty()) {
+                    campaignActionsRow.setVisibility(View.GONE);
+                } else {
+                    campaignActionsRow.setVisibility(View.VISIBLE);
+                    for (String line : actions.split("\n")) {
+                        String[] parts = line.split("\\|", 2);
+                        if (parts.length < 2) continue;
+                        int code;
+                        try {
+                            code = Integer.parseInt(parts[0]);
+                        } catch (NumberFormatException e) {
+                            continue;
+                        }
+                        Button b = new Button(this);
+                        b.setText(parts[1]);
+                        b.setTextSize(12f);
+                        b.setOnClickListener(v -> {
+                            nativePlayUiSound();
+                            if (code == 2) {
+                                dealerMode = 2;
+                                dealerVersion = -1;
+                            }
+                            nativeCampaignAction(code);
+                            refreshTradeUi();
+                        });
+                        campaignActionsRow.addView(b);
+                    }
+                }
+            }
+        }
+        if (dialogueOverlay == null) return;
+        String dialogue = "";
+        if (basePanel != null && basePanel.getVisibility() == View.VISIBLE) {
+            dialogue = nativeGetCampaignDialogue();
+        }
+        if (dialogue == null) dialogue = "";
+        if (dialogue.equals(dialogueCache)) return;
+        dialogueCache = dialogue;
+        if (dialogue.isEmpty()) {
+            dialogueOverlay.setVisibility(View.GONE);
+            return;
+        }
+        String[] f = dialogue.split("\\|", 4);
+        if (f.length < 4) {
+            dialogueOverlay.setVisibility(View.GONE);
+            return;
+        }
+        String title = f[2];
+        if (!f[1].isEmpty()) {
+            title = f[1].toUpperCase(java.util.Locale.US) + " - " + title;
+        }
+        dialogueHeader.setText(title);
+        dialogueBody.setText(f[3]);
+        boolean isOffer = "offer".equals(f[0]);
+        dialogueAccept.setVisibility(isOffer ? View.VISIBLE : View.GONE);
+        dialogueDecline.setVisibility(isOffer ? View.VISIBLE : View.GONE);
+        dialogueClose.setVisibility(isOffer ? View.GONE : View.VISIBLE);
+        dialogueOverlay.setVisibility(View.VISIBLE);
+    }
+
     private void refreshTradeUi() {
+        refreshCampaignUi();
         refreshMissionUi();
         refreshDealerUi();
         refreshReputationUi();
@@ -1386,7 +1520,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         titleBox.setOrientation(LinearLayout.VERTICAL);
         titleBox.setGravity(Gravity.CENTER);
         TextView titleText = new TextView(this);
-        titleText.setText("FREELANCER ANDROID\n\nCampaign start state: DEFERRED\n(Title screen stub: Continue resumes the current scene;\nNew Game resets the save and returns to the home system.)");
+        titleText.setText("FREELANCER ANDROID\n\nCampaign: M01A (written content)\n(Continue resumes the current scene; New Game resets the save\nand starts the campaign at Planet Manhattan.)");
         titleText.setTextColor(Color.WHITE);
         titleText.setTypeface(Typeface.MONOSPACE);
         titleText.setTextSize(20f);
@@ -1405,7 +1539,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             nativePlayUiSound();
             new AlertDialog.Builder(this)
                     .setTitle("New Game")
-                    .setMessage("Reset the save file and return to the home system?\nSettings are preserved. Campaign start is deferred (stub).")
+                    .setMessage("Reset the save file and start a new M01A campaign at Planet Manhattan?\nSettings are preserved.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("RESET SAVE", (d, w) -> {
                         nativeResetNewGame();
@@ -1927,7 +2061,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSetSavePath(String savePath);
     private static native int nativeGetMissionVersion();
     private static native String nativeGetCampaignInfo();
-    private static native void nativeCampaignAction();
+    private static native String nativeGetCampaignDialogue();
+    private static native String nativeGetCampaignActions();
+    private static native boolean nativeCampaignAction(int action);
     private static native String nativeGetMissionSummary();
     private static native String nativeGetMissionData();
     private static native void nativeMissionAction(int action, int index);

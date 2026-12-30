@@ -141,10 +141,16 @@ int main() {
     s.gunNick = "test_gun";
     s.shieldNick = "test_shield";
     s.campaignStage = 2;
+    s.campaignObjective = "mlog_equip";
+    s.campaignActiveTriggers = "bse_play_2xe,rtcd_cityscape";
+    s.campaignPendingPopup = "popup::21891:21925";
     std::string saved = serializeSave(s);
     PlayerState loaded;
     assert(parseSave(saved, loaded));
     assert(loaded.campaignMission == "M01A" && loaded.campaignStage == 2);
+    assert(loaded.campaignObjective == "mlog_equip");
+    assert(loaded.campaignActiveTriggers == "bse_play_2xe,rtcd_cityscape");
+    assert(loaded.campaignPendingPopup == "popup::21891:21925");
     assert(loaded.credits == s.credits);
     assert(loaded.system == s.system);
     assert(loaded.docked == s.docked);
@@ -189,10 +195,26 @@ int main() {
         return text;
     };
 
+    // Migration: a v7 save (34 fields, before campaign interpreter state) loads defaults.
+    std::string v7 = saved;
+    v7.replace(v7.find("version=8"), 9, "version=7");
+    for (const char* line : {"campaign_objective=", "campaign_triggers=", "campaign_pending="}) {
+        size_t p = v7.find(line);
+        assert(p != std::string::npos);
+        v7.erase(p, v7.find('\n', p) - p + 1);
+    }
+    v7 = fixChecksum(v7);
+    PlayerState migratedV7;
+    assert(parseSave(v7, migratedV7));
+    assert(migratedV7.campaignStage == 2);
+    assert(migratedV7.campaignObjective.empty());
+    assert(migratedV7.campaignActiveTriggers.empty());
+    assert(migratedV7.campaignPendingPopup.empty());
+
     // Migration: a v6 save (32 fields, before campaign) loads defaults.
     std::string v6 = saved;
-    v6.replace(v6.find("version=7"), 9, "version=6");
-    for (const char* line : {"campaign_mission=", "campaign_stage="}) {
+    v6.replace(v6.find("version=8"), 9, "version=6");
+    for (const char* line : {"campaign_mission=", "campaign_stage=", "campaign_objective=", "campaign_triggers=", "campaign_pending="}) {
         size_t p = v6.find(line);
         assert(p != std::string::npos);
         v6.erase(p, v6.find('\n', p) - p + 1);
@@ -212,10 +234,10 @@ int main() {
 
     // Migration: a v5 save (29 fields, before home/deaths) loads defaults.
     std::string v5 = saved;
-    v5.replace(v5.find("version=7"), 9, "version=5");
+    v5.replace(v5.find("version=8"), 9, "version=5");
     for (const char* line :
          {"home_system=", "home_station=", "deaths=", "campaign_mission=",
-          "campaign_stage="}) {
+          "campaign_stage=", "campaign_objective=", "campaign_triggers=", "campaign_pending="}) {
         size_t p = v5.find(line);
         assert(p != std::string::npos);
         v5.erase(p, v5.find('\n', p) - p + 1);
@@ -240,11 +262,11 @@ int main() {
 
     // Migration: a v3 save (24 fields, before ship/equipment) loads defaults.
     std::string v3 = saved;
-    v3.replace(v3.find("version=7"), 9, "version=3");
+    v3.replace(v3.find("version=8"), 9, "version=3");
     for (const char* line :
          {"ship=", "equip_gun=", "equip_shield=", "mission_faction=", "reputation=",
           "home_system=", "home_station=", "deaths=", "campaign_mission=",
-          "campaign_stage="}) {
+          "campaign_stage=", "campaign_objective=", "campaign_triggers=", "campaign_pending="}) {
         size_t p = v3.find(line);
         assert(p != std::string::npos);
         v3.erase(p, v3.find('\n', p) - p + 1);
@@ -268,10 +290,10 @@ int main() {
 
     // Migration: a v4 save (27 fields, before faction data) loads defaults.
     std::string v4 = saved;
-    v4.replace(v4.find("version=7"), 9, "version=4");
+    v4.replace(v4.find("version=8"), 9, "version=4");
     for (const char* line : {"mission_faction=", "reputation=", "home_system=",
                              "home_station=", "deaths=", "campaign_mission=",
-                             "campaign_stage="}) {
+                             "campaign_stage=", "campaign_objective=", "campaign_triggers=", "campaign_pending="}) {
         size_t p = v4.find(line);
         assert(p != std::string::npos);
         v4.erase(p, v4.find('\n', p) - p + 1);
@@ -338,7 +360,7 @@ int main() {
     std::string noChecksum = saved.substr(0, saved.find("checksum="));
     assert(!parseSave(noChecksum, corrupt));
     std::string wrongVersion = saved;
-    size_t v = wrongVersion.find("version=7");
+    size_t v = wrongVersion.find("version=8");
     assert(v != std::string::npos);
     wrongVersion.replace(v, 9, "version=9");
     // Recompute checksum isn't easy here; wrong version with old checksum is rejected anyway.

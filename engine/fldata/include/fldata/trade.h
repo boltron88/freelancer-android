@@ -52,6 +52,9 @@ struct PlayerState {
     // Campaign opening sequence: M01A objective stage 0..3, 4 = complete.
     std::string campaignMission = "M01A";
     int campaignStage = 0;
+    std::string campaignObjective;
+    std::string campaignActiveTriggers;
+    std::string campaignPendingPopup;
     // faction nickname -> reputation in [-1, 1]
     std::map<std::string, float> reputation;
 };

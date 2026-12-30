@@ -342,7 +342,7 @@ const char* tradeErrorText(TradeError e) {
 
 std::string serializeSave(const PlayerState& s) {
     std::ostringstream body;
-    body << "version=7\n";
+    body << "version=8\n";
     body << "credits=" << s.credits << "\n";
     body << "cargo=";
     for (size_t i = 0; i < s.cargo.size(); ++i) {
@@ -390,6 +390,9 @@ std::string serializeSave(const PlayerState& s) {
     body << "deaths=" << s.deaths << "\n";
     body << "campaign_mission=" << s.campaignMission << "\n";
     body << "campaign_stage=" << s.campaignStage << "\n";
+    body << "campaign_objective=" << s.campaignObjective << "\n";
+    body << "campaign_triggers=" << s.campaignActiveTriggers << "\n";
+    body << "campaign_pending=" << s.campaignPendingPopup << "\n";
     std::string prefix = body.str();
     std::ostringstream out;
     out << prefix << "checksum=" << std::hex << std::setw(16) << std::setfill('0')
@@ -463,14 +466,15 @@ bool parseSave(const std::string& data, PlayerState& out) {
         if (!get(k, v)) return false;
         vals.push_back(v);
     }
-    const bool v7 = (vals[0] == "7");
+    const bool v8 = (vals[0] == "8");
+    const bool v7 = (vals[0] == "7" || v8);
     const bool v6 = (vals[0] == "6" || v7);
     const bool v5 = (vals[0] == "5" || v6);
     const bool v4 = (vals[0] == "4" || v5);
     const bool v3 = (vals[0] == "3" || v4);
     const bool v2 = (vals[0] == "2" || v3);
     if (vals[0] != "1" && !v2) return false;
-    if (fields.size() != (v7 ? 34u : (v6 ? 32u : (v5 ? 29u : (v4 ? 27u : (v3 ? 24u : (v2 ? 22u : 11u))))))) return false;
+    if (fields.size() != (v8 ? 37u : (v7 ? 34u : (v6 ? 32u : (v5 ? 29u : (v4 ? 27u : (v3 ? 24u : (v2 ? 22u : 11u)))))))) return false;
     long long credits = 0;
     if (!parseInt(vals[1], credits) || credits < 0) return false;
 
@@ -653,6 +657,41 @@ bool parseSave(const std::string& data, PlayerState& out) {
         }
         s.campaignMission = campaignMission;
         s.campaignStage = static_cast<int>(stage);
+        if (v8) {
+            std::string objective, triggers, pending;
+            if (!get("campaign_objective", objective) ||
+                !get("campaign_triggers", triggers) ||
+                !get("campaign_pending", pending)) {
+                return false;
+            }
+            auto listOk = [](const std::string& text) {
+                if (text.empty()) return true;
+                for (const std::string& item : split(text, ',')) {
+                    if (!safeToken(item)) return false;
+                }
+                return true;
+            };
+            if ((!objective.empty() && !safeToken(objective)) ||
+                !listOk(triggers)) {
+                return false;
+            }
+            if (!pending.empty()) {
+                auto parts = split(pending, ':');
+                if (parts.size() != 4 || !(parts[0] == "popup" || parts[0] == "offer" ||
+                                           parts[0] == "subtitle") ||
+                    !(parts[1].empty() || safeToken(parts[1]))) {
+                    return false;
+                }
+                long long a = 0, b = 0;
+                if (!parseInt(parts[2], a) || !parseInt(parts[3], b) ||
+                    a < -1 || b < -1) {
+                    return false;
+                }
+            }
+            s.campaignObjective = objective;
+            s.campaignActiveTriggers = triggers;
+            s.campaignPendingPopup = pending;
+        }
     } else {
         s.campaignMission = "M01A";
         s.campaignStage = 0;
