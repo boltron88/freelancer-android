@@ -180,6 +180,15 @@ commodities, factions, missions) with verified/total per category.
 - [ ] Intro + M01A/M01B, M02–M13: objectives, triggers, THN/RTC
       cutscenes, dialogue/comms, fail states, checkpoints, level gates,
       ending, post-campaign transition
+      (TASK-0029 campaign spike VERIFIED scope: `fldata::campaign` parses
+      14/14 retail mission scripts — 395 objectives / 2984 triggers /
+      231 dialog sets / 733 dialog lines, 395/395 objective ids resolved;
+      M01A 4-objective opening hook (`STORY` at docked base, launch
+      completes, save v7 `campaign_mission`/`campaign_stage`, v1-v6
+      migration, in-flight HUD line) verified on SM-S908E and after
+      force-stop/relaunch; see `docs/CAMPAIGN.md`, `reports/SESSION-0029.md`.
+      Trigger/dialogue/cutscene execution, M01B, M02–M13, fail states and
+      post-campaign transition NOT-STARTED)
 - [ ] Mission matrix: autopilot test + manual playthrough each
 
 ## Audio & presentation

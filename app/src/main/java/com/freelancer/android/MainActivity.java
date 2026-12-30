@@ -86,6 +86,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private LinearLayout missionRows;
     private TextView dealerInfoView;
     private LinearLayout dealerRows;
+    private TextView campaignInfoView;
     private TextView barInfoView;
     private LinearLayout barRows;
     private LinearLayout repRows;
@@ -443,6 +444,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 dealerVersion = -1;
                 refreshDealerUi();
             });
+            Button storyButton = new Button(this);
+            storyButton.setText("STORY");
+            storyButton.setOnClickListener(v -> {
+                nativePlayUiSound();
+                nativeCampaignAction();
+                refreshTradeUi();
+            });
             Button bribeButton = new Button(this);
             bribeButton.setText("BAR: BRIBE");
             bribeButton.setOnClickListener(v -> {
@@ -461,9 +469,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             });
             dealerButtons.addView(shipDealerButton);
             dealerButtons.addView(equipDealerButton);
+            dealerButtons.addView(storyButton);
             dealerButtons.addView(bribeButton);
             dealerButtons.addView(repButton);
             scrollContent.addView(dealerButtons);
+            campaignInfoView = new TextView(this);
+            campaignInfoView.setTextColor(Color.YELLOW);
+            campaignInfoView.setTypeface(Typeface.MONOSPACE);
+            campaignInfoView.setTextSize(14f);
+            campaignInfoView.setPadding(0, 8, 0, 8);
+            scrollContent.addView(campaignInfoView);
             dealerInfoView = new TextView(this);
             dealerInfoView.setTextColor(Color.WHITE);
             dealerInfoView.setTypeface(Typeface.MONOSPACE);
@@ -1233,6 +1248,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         refreshDealerUi();
         refreshReputationUi();
         refreshBarNpcsUi();
+        if (campaignInfoView != null) {
+            String campaign = nativeGetCampaignInfo();
+            if (campaign != null && !campaign.equals(campaignInfoView.getText().toString())) {
+                campaignInfoView.setText(campaign);
+            }
+        }
         if (barInfoView != null) {
             String bar = nativeGetBarInfo();
             if (bar != null && !bar.equals(barInfoView.getText().toString())) {
@@ -1373,6 +1394,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeSetImportRoot(String importRoot);
     private static native void nativeSetSavePath(String savePath);
     private static native int nativeGetMissionVersion();
+    private static native String nativeGetCampaignInfo();
+    private static native void nativeCampaignAction();
     private static native String nativeGetMissionSummary();
     private static native String nativeGetMissionData();
     private static native void nativeMissionAction(int action, int index);

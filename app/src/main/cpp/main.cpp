@@ -6,6 +6,7 @@
 #include <vulkan/vulkan_android.h>
 
 #include "fldata/bar.h"
+#include "fldata/campaign.h"
 #include "fldata/dealer.h"
 #include "fldata/docking.h"
 #include "fldata/faction.h"
@@ -130,6 +131,7 @@ std::vector<fldata::mission::Offer> g_missionOffers;
 int g_missionVersion = 0;
 int g_pendingMissionAction = -1;
 int g_pendingMissionOffer = -1;
+std::atomic<int> g_pendingCampaignAction{0};
 std::vector<fldata::dealer::ShipOffer> g_shipOffers;
 std::vector<fldata::dealer::EquipOffer> g_equipOffers;
 std::string g_dealerBase;
@@ -922,6 +924,15 @@ std::string resolveNickname(const std::string& nickname) {
     auto it = g_nickNameIds.find(lowerAscii(nickname));
     if (it == g_nickNameIds.end()) return nickname;
     return g_nameResolver.resolveName(it->second, nickname);
+}
+
+std::string campaignLineFor(const std::string& mission, int stage) {
+    if (mission != "M01A" || stage < 0 || stage > 4) return "";
+    if (stage >= 4) return "CAMPAIGN M01A: opening complete";
+    const auto& obj = fldata::campaign::openingObjective(static_cast<unsigned>(stage));
+    return "CAMPAIGN M01A [" + std::to_string(stage + 1) + "/4]: " +
+           resolveResourceName(obj.textId, obj.fallback) +
+           " (STORY button at a docked base)";
 }
 
 std::string sanitizeMapField(std::string text) {
@@ -2633,6 +2644,7 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                           g_npcWorld.playerHits, g_npcWorld.npcHits);
             std::string missionLine = "MISSION: none (job board at " +
                                       resolveNickname("Li01_08_base") + ")";
+            std::string campaignLine;
             {
                 std::lock_guard<std::mutex> lock(g_tradeMutex);
                 const auto& m = g_playerState.mission;
@@ -2650,9 +2662,12 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                 }
                 if (!g_missionNotice.empty()) ms << " || " << localizeNicknames(g_missionNotice);
                 if (!ms.str().empty()) missionLine = ms.str();
+                campaignLine =
+                    campaignLineFor(g_playerState.campaignMission, g_playerState.campaignStage);
             }
             std::lock_guard<std::mutex> lock(g_infoMutex);
-            g_flightInfo = std::string(fi) + "\n" + missionLine;
+            g_flightInfo = (campaignLine.empty() ? "" : campaignLine + "\n") + std::string(fi) +
+                           "\n" + missionLine;
             g_combatInfo = ci;
         }
         if (flightInfoTick % 20 == 0) {
@@ -3676,6 +3691,22 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
         }
     }
     bool missionDirty = false;
+    bool campaignDirty = false;
+    // M01A opening sequence: each STORY press advances one retail objective.
+    if (g_pendingCampaignAction.exchange(0) != 0) {
+        if (docked && g_playerState.campaignMission == "M01A" &&
+            g_playerState.campaignStage >= 0 && g_playerState.campaignStage < 3) {
+            ++g_playerState.campaignStage;
+            campaignDirty = true;
+            LOGI("campaign: stage=%d", g_playerState.campaignStage);
+        }
+    }
+    if (prevDocked && !docked && g_playerState.campaignMission == "M01A" &&
+        g_playerState.campaignStage == 3) {
+        g_playerState.campaignStage = 4;
+        campaignDirty = true;
+        LOGI("campaign: launch complete");
+    }
     // Combat kills reported by the NPC event loop since the previous frame.
     std::vector<std::string> kills;
     kills.swap(g_recentKills);
@@ -3757,7 +3788,7 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
     g_missionBoardOpen = onBoard;
     applyMissionTargetNamesLocked();
     if (vfs) processDealerActionLocked(*vfs, docked, base);
-    if (changed || forceSave || missionDirty) savePlayerStateLocked();
+    if (changed || forceSave || missionDirty || campaignDirty) savePlayerStateLocked();
     if (docked != prevDocked) {
         AndroidAudio::play(docked ? "ui_use_shield_battery_success" : "ui_use_nanobots_success");
     }
@@ -4859,6 +4890,33 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_freelancer_android_MainActivity_nativeGetMissionVersion(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lock(g_tradeMutex);
     return g_missionVersion;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_freelancer_android_MainActivity_nativeCampaignAction(JNIEnv*, jclass) {
+    g_pendingCampaignAction.store(1);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_freelancer_android_MainActivity_nativeGetCampaignInfo(JNIEnv* env, jclass) {
+    std::string mission;
+    int stage = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_tradeMutex);
+        mission = g_playerState.campaignMission;
+        stage = g_playerState.campaignStage;
+    }
+    std::string text = "STORY M01A: ";
+    if (fldata::campaign::openingComplete(static_cast<unsigned>(stage))) {
+        text += "opening complete (sandbox continues in the Job Board).";
+    } else {
+        const auto& obj =
+            fldata::campaign::openingObjective(static_cast<unsigned>(stage));
+        text += "objective " + std::to_string(stage + 1) + "/4 - " +
+                resolveResourceName(obj.textId, obj.fallback);
+        text += "\nPress STORY to advance at a docked base; Undock during 'Launch to Space' to finish.";
+    }
+    return env->NewStringUTF(text.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL

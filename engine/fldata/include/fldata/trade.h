@@ -49,6 +49,9 @@ struct PlayerState {
     std::string gunNick;
     std::string shieldNick;
     fldata::mission::State mission;
+    // Campaign opening sequence: M01A objective stage 0..3, 4 = complete.
+    std::string campaignMission = "M01A";
+    int campaignStage = 0;
     // faction nickname -> reputation in [-1, 1]
     std::map<std::string, float> reputation;
 };
