@@ -91,4 +91,7 @@ section, with save/load and device evidence.
 - Device logs/save observations listed in Status summary above.
 
 ## GitHub Actions
-- Pending on this commit; run URL/status to be added after push.
+- **VERIFIED** — run `52878904612` on code commit `fe46b97`: `host-tests`
+  passed and `build` passed (`https://github.com/boltron88/freelancer-android/actions/runs/52878904612`).
+  A report-only follow-up commit records this result; re-check the final commit
+  run if strict per-SHA green verification is required.
