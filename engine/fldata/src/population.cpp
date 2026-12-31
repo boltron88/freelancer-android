@@ -677,7 +677,12 @@ void Spawner::step(npc::World& world, const npc::Catalog& catalog, const npc::Ve
     }
 
     const int cap = systemSpawnCap();
-    int activeTotal = activePopulation(world);
+    // Count every occupied slot (campaign ships use zoneIndex -2), otherwise the
+    // spawner spins forever when only mission NPCs remain and no slot is free.
+    int activeTotal = 0;
+    for (const npc::Npc& n : world.npcs) {
+        if (n.active) ++activeTotal;
+    }
     if (activeTotal >= cap) return;
 
     struct ActiveZone { int index; float distance; };
@@ -702,6 +707,7 @@ void Spawner::step(npc::World& world, const npc::Catalog& catalog, const npc::Ve
             if (n.active && n.zoneIndex == az.index) ++count;
         }
         while (count < target && activeTotal < cap) {
+            const int beforeCount = count;
             std::vector<SpawnSpec> group;
             if (!rollEncounterSpawn(*sys, zone, catalog, rng, group)) break;
             for (const SpawnSpec& rolled : group) {
@@ -841,7 +847,7 @@ void Spawner::step(npc::World& world, const npc::Catalog& catalog, const npc::Ve
             lastZone = zone.nickname;
             }
             if (group.empty()) break;
-            if (count == 0) break;
+            if (count == beforeCount) break;
         }
     }
 }

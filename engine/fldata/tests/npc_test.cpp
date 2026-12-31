@@ -234,6 +234,32 @@ int main() {
         assert(w.playerHits > 0);
     }
 
+    // Auto-aim prefers a hostile target in the cone over a closer friendly.
+    {
+        npc::Catalog c = makeCatalog();
+        npc::World w;
+        npc::initWorld(w, c, {{}, {}}, {});
+        for (int i = 0; i < npc::kMaxNpcs; ++i) w.npcs[i].active = false;
+        npc::Npc& friendly = w.npcs[0];
+        friendly = npc::Npc{};
+        friendly.active = true;
+        friendly.alive = true;
+        friendly.pos = {68, 0, -188};
+        friendly.hull = friendly.maxHull = 5000.0f;
+        npc::Npc& hostile = w.npcs[1];
+        hostile = npc::Npc{};
+        hostile.active = true;
+        hostile.alive = true;
+        hostile.hostile = true;
+        hostile.pos = {0, 0, -500};
+        hostile.hull = hostile.maxHull = 10.0f;
+        for (int i = 0; i < 240 && w.npcKills == 0; ++i) {
+            npc::step(w, c, 1.0f / 120.0f, {0, 0, 0}, {0, 0, -1}, true);
+        }
+        assert(w.npcKills >= 1);
+        assert(friendly.hull == 5000.0f);
+    }
+
     // Obstacle avoidance keeps the patrol out of a station-sized sphere.
     {
         npc::Catalog c = makeCatalog();

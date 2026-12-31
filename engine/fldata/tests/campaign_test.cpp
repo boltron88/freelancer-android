@@ -167,6 +167,100 @@ int main() {
         fs::remove_all(root);
     }
 
+    // M01A-style first space chapter: comm queue, timer, spawns, kill condition,
+    // maneuver objective and active trigger/timer save/restore.
+    {
+        const std::string script =
+            "[NNObjective]\nnickname = mlog_meetking\ntype = ids, 21880\n"
+            "[NNObjective]\nnickname = mlog_stop\ntype = ids, 21885\n"
+            "[NPC]\nnickname = king\naffiliation = li_lsf_grp\nindividual_name = 216000\n"
+            "[NPC]\nnickname = order_fighter\naffiliation = fc_or_grp\n"
+            "[MsnShip]\nnickname = king_ship\nnpc = king\nlabel = lbl_king\nposition = -35000, 0, -26690\n"
+            "[MsnShip]\nnickname = order1\nnpc = order_fighter\nlabel = lbl_order\nposition = -34680, 0, -26410\n"
+            "[MsnShip]\nnickname = order2\nnpc = order_fighter\nlabel = lbl_order\nposition = -34780, 0, -26510\n"
+            "[MsnFormation]\nnickname = ambush\nposition = -34680, -50, -26410\nformation = fighter_wing\nship = order1\nship = order2\n"
+            "[ObjList]\nnickname = ol_escort\nFollow = Player, 1500, 75, 100\n"
+            "[Dialog]\nnickname = comm1\nLine = king, Player, DX_TEST_0010_KING\n"
+            "[Trigger]\nnickname = space_start\nInitState = ACTIVE\nCnd_SpaceEnter = no_params\n"
+            "Act_SetNNObj = mlog_meetking\nAct_SpawnFormation = ambush\n"
+            "Act_SpawnShip = king_ship\nAct_GiveObjList = king_ship, ol_escort\n"
+            "Act_StartDialog = comm1\nAct_ActTrig = t_wait\n"
+            "[Trigger]\nnickname = t_wait\nCnd_CommComplete = DX_TEST_0010_KING\n"
+            "Act_SetNNObj = mlog_stop\nAct_Save = save_space\n"
+            "[Trigger]\nnickname = t_timer\nInitState = ACTIVE\nCnd_Timer = 5\n"
+            "Act_SetVibe = lbl_order, Player, REP_HOSTILE_MAXIMUM\n"
+            "[Trigger]\nnickname = t_kills\nInitState = ACTIVE\nCnd_Destroyed = lbl_order, -1, ALL_IGNORE_LANDING\n"
+            "Act_SetNNObj = mlog_done\n"
+            "[Trigger]\nnickname = t_dock\nInitState = ACTIVE\n"
+            "Cnd_PlayerManeuver = Dock, Li01_Trade_Lane_Ring_146\nAct_SetNNObj = mlog_meetking\n"
+            "[Trigger]\nnickname = t_tl_enter\nInitState = ACTIVE\n"
+            "Cnd_TLEntered = Player, Li01_Trade_Lane_Ring_146, Li01_Trade_Lane_Ring_145\n"
+            "Act_SetNNObj = mlog_tl1\n"
+            "[Trigger]\nnickname = t_tl_exit\nInitState = ACTIVE\n"
+            "Cnd_TLExited = Player, Li01_Trade_Lane_Ring_141\n"
+            "Act_SetNNObj = mlog_aftertl\n";
+        c::Mission m;
+        std::string error;
+        assert(c::parseMissionText(script, "space.ini", m, &error));
+        assert(m.ships.size() == 3);
+        assert(m.formations.size() == 1 && m.formations[0].ships.size() == 2);
+        assert(m.npcs.size() == 2);
+        assert(m.objLists.size() == 1 && m.objLists[0].followPlayer);
+        c::Interpreter interp;
+        assert(interp.init(m, nullptr));
+        interp.startNewGame("Li01_01_Base");
+        assert(interp.dispatch("SpaceEnter"));
+        assert(interp.spaceActive());
+        assert(interp.currentObjective() == "mlog_meetking");
+        assert(interp.spaceShips().size() == 3);
+        bool sawFollower = false;
+        for (const auto& sp : interp.spaceShips())
+            if (sp.nickname == "king_ship" && sp.followPlayer) sawFollower = true;
+        assert(sawFollower);
+        bool sawFriendly = false, sawHostile = false;
+        for (const auto& sp : interp.spaceShips()) {
+            if (sp.nickname == "king_ship") sawFriendly = !sp.hostile;
+            if (sp.nickname != "king_ship" && sp.hostile) sawHostile = true;
+        }
+        assert(sawFriendly && sawHostile);
+        assert(interp.currentComm() && interp.currentComm()->message == "DX_TEST_0010_KING");
+        float tx = 0.0f, ty = 0.0f, tz = 0.0f;
+        assert(!interp.takeSpaceTeleport(tx, ty, tz));
+        interp.tickSpace(2.5);
+        // Comm auto-completes, objective advances and checkpoint is requested.
+        assert(interp.currentObjective() == "mlog_stop");
+        assert(interp.spaceCheckpointPending());
+        // Timer trigger fires at 5s and marks Order fighters hostile (already are).
+        interp.tickSpace(2.8);
+        interp.setPlayerSpacePos(-34680.0f, 0.0f, -26410.0f);
+        interp.tickSpace(0.1);
+        // Both Order fighters dead -> Cnd_Destroyed(lbl_order, -1).
+        interp.reportShipDestroyed("order1");
+        interp.reportShipDestroyed("order2");
+        assert(interp.currentObjective() == "mlog_done");
+        interp.reportPlayerManeuver("Dock", "Li01_Trade_Lane_Ring_146");
+        assert(interp.currentObjective() == "mlog_meetking");
+        assert(interp.dispatch("TLEntered", "Player", "Li01_Trade_Lane_Ring_146",
+                               "Li01_Trade_Lane_Ring_145"));
+        assert(interp.currentObjective() == "mlog_tl1");
+        assert(interp.dispatch("TLExited", "Player", "Li01_Trade_Lane_Ring_141"));
+        assert(interp.currentObjective() == "mlog_aftertl");
+        // Mid-mission save/restore keeps active triggers and timer origins.
+        interp.tickSpace(1.0);
+        std::string saved = interp.serializeActive();
+        c::Interpreter restored;
+        assert(restored.init(m, nullptr));
+        restored.restoreObjective(interp.currentObjective());
+        restored.restoreActive(saved);
+        auto& rs = restored.spaceShips();
+        assert(rs.size() == 3);
+        assert(restored.spaceActive());
+        restored.tickSpace(0.5);
+        assert(restored.currentObjective() == interp.currentObjective());
+        interp.failSpaceMission();
+        assert(interp.missionFailed());
+    }
+
     std::cout << "campaign_test OK\n";
     return 0;
 }

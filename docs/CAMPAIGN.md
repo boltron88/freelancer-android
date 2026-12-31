@@ -1,10 +1,25 @@
-# Campaign interpreter (TASK-0031 / Issue #31)
+# Campaign interpreter (TASK-0031 / Issue #31, TASK-0032 / Issue #32)
 
-Status: bounded trigger interpreter for the **M01A opening sequence**.
-Full campaign playback (M01A remaining beats after launching, M01B, M02–M13),
-THN/RTC cutscene playback, 3D NPC models/animation, voice sync, fail states
-and checkpoints are **NOT-STARTED**. Prior TASK-0029 parser still reads all 14
-retail mission scripts.
+Status: bounded trigger interpreter for the **M01A opening and Li01 space
+slice through the trade-lane section**. Full campaign playback (M01A after
+`mlog_meettransports`, M01B, M02–M13), THN/RTC cutscene playback, 3D NPC
+models/animation, voice sync, full fail states/checkpoints are **NOT-STARTED**.
+Prior TASK-0029 parser still reads all 14 retail mission scripts.
+
+## TASK-0032 space slice (VERIFIED on SM-S908E)
+- M01A space runtime lives in `fldata::campaign::Interpreter`: spawns mission
+  ships/formations/ObjLists, runs space comms/timers/positions and evaluates
+  space trigger conditions/actions, with `rt.*` runtime save/restore tokens.
+- Device run advanced from `mlog_21830` through comm/NN objectives `mlog_tl1`
+  and `mlog_docktl`, entered trade lane `lane=260917` at Ring 146, and completed
+  the 6-ring transit with objective `mlog_meettransports` after `TLExited`.
+- Mid-mission save/load verified on device (reinstall/restart restored
+  `mlog_docktl` at position `-7615,0,-43011` with triggers/ships intact).
+- Evidence: `reports/SESSION-0032.md` and
+  `reports/screenshots/session-0032/`.
+- Remaining after the lane section (escort rendezvous, later M01A beats,
+  mission success/fail and checkpoints) is **IMPLEMENTED-UNVERIFIED** or
+  **NOT-STARTED**.
 
 ## Data-driven pieces now VERIFIED on device
 - **M01A opening is trigger-driven** (no `STORY` cheat button): `newcharacter.ini`

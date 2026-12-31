@@ -373,29 +373,34 @@ void step(World& world, const Catalog& catalog, float dt, const Vec3& playerPos,
         // Touch fire has no mouse crosshair: converge on the nearest hostile in
         // a 60-degree forward cone, otherwise shoot straight ahead.
         Vec3 aim = fwd;
-        float bestDist = 1e9f;
         const float shotSpeed = std::max(1.0f, world.playerWeapon.muzzleVelocity);
-        for (int i = 0; i < kMaxNpcs; ++i) {
-            const Npc& n = world.npcs[i];
-            if (!n.active || !n.alive) continue;
-            // Lead moving targets along their current velocity so auto-aim meets them.
-            Vec3 leadPos = n.pos;
-            if (n.routeLen > 0) {
-                for (int it = 0; it < 3; ++it) {
-                    float t = length(sub(leadPos, playerPos)) / shotSpeed;
-                    leadPos = add(n.pos, scale(n.forward, n.speed * t));
+        auto pickTarget = [&](bool hostileOnly, float& bestDist) {
+            for (int i = 0; i < kMaxNpcs; ++i) {
+                const Npc& n = world.npcs[i];
+                if (!n.active || !n.alive) continue;
+                if (hostileOnly && !n.hostile) continue;
+                // Lead moving targets along their current velocity so auto-aim meets them.
+                Vec3 leadPos = n.pos;
+                if (n.routeLen > 0) {
+                    for (int it = 0; it < 3; ++it) {
+                        float t = length(sub(leadPos, playerPos)) / shotSpeed;
+                        leadPos = add(n.pos, scale(n.forward, n.speed * t));
+                    }
+                }
+                Vec3 to = sub(leadPos, playerPos);
+                float d = length(to);
+                if (d < 1.0f ||
+                    d > world.playerWeapon.muzzleVelocity * world.playerWeapon.lifetime + 150.0f) continue;
+                if (dot(fwd, normalize(to)) < 0.5f) continue;
+                if (d < bestDist) {
+                    bestDist = d;
+                    aim = normalize(to);
                 }
             }
-            Vec3 to = sub(leadPos, playerPos);
-            float d = length(to);
-            if (d < 1.0f ||
-                d > world.playerWeapon.muzzleVelocity * world.playerWeapon.lifetime + 150.0f) continue;
-            if (dot(fwd, normalize(to)) < 0.5f) continue;
-            if (d < bestDist) {
-                bestDist = d;
-                aim = normalize(to);
-            }
-        }
+        };
+        float bestDist = 1e9f;
+        pickTarget(true, bestDist);
+        if (bestDist > 1.0e8f) pickTarget(false, bestDist);
         Vec3 up{0.0f, 1.0f, 0.0f};
         if (std::fabs(aim.y) > 0.95f) up = Vec3{0.0f, 0.0f, 1.0f};
         Vec3 right = normalize({aim.y * up.z - aim.z * up.y,

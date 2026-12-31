@@ -110,6 +110,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long lastPollMs;
     private long lastFrames;
+    private String lastLoggedTarget;
     private boolean renderActive;
     private boolean targetJumpable;
     private boolean targetLaneTransit;
@@ -154,6 +155,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             String flight = nativeGetFlightInfo();
             String combat = nativeGetCombatInfo();
             String target = nativeGetTargetInfo();
+            if (target != null && !target.equals(lastLoggedTarget)) {
+                lastLoggedTarget = target;
+                Log.i(TAG, "target: " + target);
+            }
             String death = nativeGetDeathInfo();
             int phase = nativeGetDockPhase();
             if (deathOverlay != null) {

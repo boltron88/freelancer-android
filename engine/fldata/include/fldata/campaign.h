@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -41,6 +42,32 @@ struct DialogLine {
     std::string message;
 };
 
+struct MissionShipDef {
+    std::string nickname;
+    std::string npc;
+    std::vector<std::string> labels;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+struct MissionFormationDef {
+    std::string nickname;
+    std::string formation;
+    std::vector<std::string> ships;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+struct MissionNpcDef {
+    std::string nickname;
+    std::string affiliation;
+    std::string shipArch;
+    int individualName = -1;
+};
+
+struct MissionObjListDef {
+    std::string nickname;
+    bool followPlayer = false;
+};
+
 struct Mission {
     std::string path;
     std::string title;
@@ -49,6 +76,10 @@ struct Mission {
     std::vector<Objective> objectives;
     std::vector<Trigger> triggers;
     std::vector<DialogLine> dialogLines;
+    std::vector<MissionShipDef> ships;
+    std::vector<MissionFormationDef> formations;
+    std::vector<MissionNpcDef> npcs;
+    std::vector<MissionObjListDef> objLists;
     std::size_t dialogSets = 0;
 };
 
@@ -110,6 +141,31 @@ struct DialogueCue {
     std::string text;
 };
 
+struct SpaceShip {
+    std::string nickname;
+    std::vector<std::string> labels;
+    int individualName = -1;
+    std::string affiliation;
+    std::string shipArch;
+    int modelType = 0;  // 0 fighter, 1 elite, 2 freighter, 3 transport
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool spawned = false;
+    bool alive = false;
+    bool hostile = false;
+    bool invulnerable = false;
+    bool followPlayer = false;
+};
+
+struct SpaceComm {
+    std::string speaker;
+    std::string target;
+    std::string message;
+    double remaining = 0.0;
+};
+
+// Space runtime for the M01A first space chapter (combat at the Donau through
+// objective mlog_stop at trade lane ring 146). Remaining M01A verbs and the
+// escort/tradelane section are listed in docs/CAMPAIGN.md.
 class Interpreter {
 public:
     bool init(const Mission& mission, Vfs* vfs = nullptr);
@@ -124,6 +180,25 @@ public:
     bool presentOffer();
     std::vector<std::string> actionSpecs() const;
     std::string currentObjective() const { return objective_; }
+    bool spaceActive() const { return spaceActive_; }
+    bool spaceArmed() const {
+        return !spaceActive_ && active_.count("spe_initialize_end") > 0;
+    }
+    bool missionSucceeded() const { return missionSucceeded_; }
+    bool missionFailed() const { return missionFailed_; }
+    bool spaceCheckpointPending() { bool v = checkpointPending_; checkpointPending_ = false; return v; }
+    bool takeSpaceTeleport(float& x, float& y, float& z);
+    void tickSpace(double dt);
+    void setPlayerSpacePos(float x, float y, float z);
+    void setSpaceObjectPos(const std::string& nickname, float x, float y, float z);
+    void setSpaceShipPos(const std::string& nickname, float x, float y, float z);
+    void reportShipDestroyed(const std::string& nickname);
+    void reportPlayerManeuver(const std::string& maneuver, const std::string& target);
+    void failSpaceMission();
+    void clearSpaceMission();
+    const std::vector<SpaceShip>& spaceShips() const { return spaceShips_; }
+    const std::vector<SpaceComm>& commQueue() const { return commQueue_; }
+    const SpaceComm* currentComm() const { return commQueue_.empty() ? nullptr : &commQueue_.front(); }
     unsigned openingStage() const;
     std::string ship() const { return ship_; }
     std::string loadout() const { return loadout_; }
@@ -159,10 +234,21 @@ private:
     void deactivate(const std::string& nickname);
     bool conditionMatches(const std::string& key, const std::string& value,
                           const std::string& event, const std::string& a,
-                          const std::string& b, const std::string& c);
+                          const std::string& b, const std::string& c,
+                          const std::string& triggerNick);
     void recordUnknown(std::vector<std::string>& list, const std::string& key);
     void setCue(const std::string& kind, const std::string& speaker,
                 int titleId, int textId);
+    SpaceShip* findShip(const std::string& nickOrLabel);
+    const SpaceShip* findShip(const std::string& nickOrLabel) const;
+    void queueComm(const std::string& speaker, const std::string& target,
+                   const std::string& message);
+    void spawnShip(const std::string& nickname, const float* x = nullptr,
+                   const float* y = nullptr, const float* z = nullptr);
+    void spawnFormation(const std::string& nickname, const float* x = nullptr,
+                        const float* y = nullptr, const float* z = nullptr);
+    bool shipHasLabel(const SpaceShip& ship, const std::string& label) const;
+    int aliveCountForLabel(const std::string& label) const;
 
     Mission mission_;
     Vfs* vfs_ = nullptr;
@@ -185,6 +271,20 @@ private:
     std::string offerSpeaker_;
     DialogueCue cue_;
     std::string pendingCueSpec_;
+    bool spaceActive_ = false;
+    bool spaceEntered_ = false;
+    bool missionSucceeded_ = false;
+    bool missionFailed_ = false;
+    bool checkpointPending_ = false;
+    bool teleportPending_ = false;
+    float teleport_[3] = {0.0f, 0.0f, 0.0f};
+    double spaceTime_ = 0.0;
+    std::unordered_map<std::string, double> activeAt_;
+    std::array<float, 3> playerPos_ = {0.0f, 0.0f, 0.0f};
+    std::unordered_map<std::string, std::array<float, 3>> objectPos_;
+    std::vector<SpaceShip> spaceShips_;
+    std::vector<SpaceComm> commQueue_;
+    std::unordered_set<std::string> maneuverEvents_;
 };
 
 }  // namespace campaign

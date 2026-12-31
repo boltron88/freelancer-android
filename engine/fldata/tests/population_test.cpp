@@ -205,6 +205,18 @@ int main() {
         }
     }
 
+    // Campaign ships use zoneIndex -2; the spawner must count them toward the
+    // cap instead of spinning when only one free slot remains.
+    for (int i = 0; i < npc::kMaxNpcs; ++i) {
+        world.npcs[i] = npc::Npc{};
+        world.npcs[i].active = true;
+        world.npcs[i].alive = true;
+        world.npcs[i].zoneIndex = -2;
+    }
+    world.npcs[0] = npc::Npc{};
+    sp.step(world, cat, player);
+    assert(sp.activePopulation(world) == 1);
+
     // Global cap across zones: move player between zones and ensure never > 16.
     npc::Vec3 beta{50000.0f, 0.0f, 0.0f};
     sp.step(world, cat, beta);

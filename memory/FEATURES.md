@@ -196,9 +196,14 @@ commodities, factions, missions) with verified/total per category.
       retail resources with speaker (`juni`), new-game start state from
       `newcharacter.ini`, save v8 campaign fields with v1-v7 migration;
       verb census in `reports/evidence/session31_census.txt`; see
-      `docs/CAMPAIGN.md`, `reports/SESSION-0031.md`. Remaining scripted
-      beats after opening, M01B, M02–M13, THN/RTC cutscenes, voices,
-      fail states/checkpoints and post-campaign transition NOT-STARTED)
+      `docs/CAMPAIGN.md`, `reports/SESSION-0031.md`. TASK-0032 M01A space
+      slice VERIFIED on SM-S908E through Li01 trade-lane section: spawns,
+      comm/NN objectives mlog_21830 → mlog_tl1 → mlog_docktl, Ring146 lane
+      entry TLEntered and lane exit mlog_meettransports; mid-mission save/load
+      verified; see `reports/SESSION-0032.md` and `reports/screenshots/session-0032/`.
+      Remaining beats after mlog_meettransports, M01B, M02–M13,
+      THN/RTC cutscenes, voices, full fail states/checkpoints and
+      post-campaign transition NOT-STARTED)
 - [ ] Mission matrix: autopilot test + manual playthrough each
 
 ## Audio & presentation

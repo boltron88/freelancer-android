@@ -82,6 +82,8 @@ std::atomic<bool> g_cmdLaunch{false};
 std::atomic<bool> g_cmdJump{false};
 std::atomic<bool> g_cmdTradelane{false};
 std::atomic<bool> g_fireHeld{false};
+std::atomic<bool> g_campaignTeleportReady{false};
+std::atomic<float> g_campaignTeleportX{0.0f}, g_campaignTeleportY{0.0f}, g_campaignTeleportZ{0.0f};
 float g_homeSpawnPos[3] = {0.0f, 300.0f, 2400.0f};
 float g_homeSpawnYaw = 0.0f;
 // NPC patrol/combat state, owned by the render thread.
@@ -2764,6 +2766,7 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
             std::string missionLine = "MISSION: none (job board at " +
                                       resolveNickname("Li01_08_base") + ")";
             std::string campaignLine;
+            std::string spaceHud;
             {
                 std::lock_guard<std::mutex> lock(g_tradeMutex);
                 const auto& m = g_playerState.mission;
@@ -2783,11 +2786,24 @@ bool renderFrame(Renderer& r, uint64_t& frame, std::chrono::steady_clock::time_p
                 if (!ms.str().empty()) missionLine = ms.str();
                 campaignLine =
                     campaignLineFor(g_playerState.campaignMission, g_playerState.campaignStage);
+                if (g_campaignInterpreter.spaceActive() ||
+                    g_campaignInterpreter.missionFailed()) {
+                    spaceHud = "OBJECTIVE: " +
+                        g_campaignInterpreter.objectiveText(g_nameResolver);
+                    if (const auto* c = g_campaignInterpreter.currentComm())
+                        spaceHud += "\nCOMM: " + c->speaker + ": " + c->message;
+                    if (g_campaignInterpreter.missionFailed())
+                        spaceHud += "\nMISSION FAILED";
+                    else if (g_campaignInterpreter.missionSucceeded())
+                        spaceHud += "\nMISSION COMPLETE";
+                }
             }
+            std::string combatText = ci;
+            if (!spaceHud.empty()) combatText += "\n" + spaceHud;
             std::lock_guard<std::mutex> lock(g_infoMutex);
             g_flightInfo = (campaignLine.empty() ? "" : campaignLine + "\n") + std::string(fi) +
                            "\n" + missionLine;
-            g_combatInfo = ci;
+            g_combatInfo = combatText;
         }
         if (flightInfoTick % 20 == 0) {
             fldata::docking::State dockSnap;
@@ -3298,6 +3314,8 @@ static void applyMissionTargetNamesLocked() {
     static const char* kDefaultNames[3] = {"Patrol Alpha", "Patrol Bravo", "Elite One"};
     const auto& m = g_playerState.mission;
     for (int i = 0; i < fldata::npc::kMaxNpcs; ++i) {
+        // zoneIndex == -2 marks campaign space ships; never rename them.
+        if (g_npcWorld.npcs[i].zoneIndex == -2) continue;
         if (m.active && m.kind != fldata::mission::Courier && i < m.targetCount) {
             std::string want = "TARGET:" + m.targetName;
             if (g_npcWorld.npcs[i].name != want) g_npcWorld.npcs[i].name = want;
@@ -3827,6 +3845,185 @@ static void processDealerActionLocked(fldata::Vfs& vfs, bool docked, const std::
     ++g_dealerVersion;
 }
 
+
+// ---- M01A first space chapter runtime -------------------------------------
+// Mission ships live in reserved NPC slots (zoneIndex == -2) so the ambient
+// spawner and job-board target renamer do not touch them.
+static int campaignMissionSlot() {
+    for (int i = 0; i < fldata::npc::kMaxNpcs; ++i)
+        if (!g_npcWorld.npcs[i].active) return i;
+    for (int i = 0; i < fldata::npc::kMaxNpcs; ++i)
+        if (g_npcWorld.npcs[i].active && g_npcWorld.npcs[i].zoneIndex >= 0) return i;
+    for (int i = 0; i < fldata::npc::kMaxNpcs; ++i)
+        if (g_npcWorld.npcs[i].active && g_npcWorld.npcs[i].zoneIndex == -1) return i;
+    return -1;
+}
+
+static void resetMissionNpcStats(fldata::npc::Npc& n, const fldata::campaign::SpaceShip& sp) {
+    int t = std::max(0, std::min(3, sp.modelType));
+    while (t > 0 && g_npcCatalog.npcTypes[t].nickname.empty()) --t;
+    n.typeIndex = t;
+    const auto& spec = g_npcCatalog.npcTypes[t];
+    float maxHull = std::max(1.0f, spec.hitPts);
+    float maxShield = spec.shield.maxCapacity;
+    if (sp.invulnerable) {
+        maxHull = 1.0e9f;
+        maxShield = 1.0e9f;
+    }
+    n.maxHull = maxHull;
+    n.hull = maxHull;
+    n.maxShield = maxShield;
+    n.shield = maxShield;
+}
+
+static void syncCampaignMissionNpcsLocked(const float ppos[3], const float fwd[3]) {
+    for (const auto& sp : g_campaignInterpreter.spaceShips()) {
+        if (!sp.spawned) continue;
+        int idx = -1;
+        for (int i = 0; i < fldata::npc::kMaxNpcs; ++i) {
+            const auto& n = g_npcWorld.npcs[i];
+            if (n.active && n.zoneIndex == -2 && n.name == sp.nickname) {
+                idx = i;
+                break;
+            }
+        }
+        if (!sp.alive) {
+            if (idx >= 0) {
+                auto& n = g_npcWorld.npcs[idx];
+                n.active = false;
+                n.alive = false;
+                n.hull = 0.0f;
+                n.shield = 0.0f;
+            }
+            continue;
+        }
+        if (idx < 0) {
+            idx = campaignMissionSlot();
+            if (idx < 0) continue;
+            auto& n = g_npcWorld.npcs[idx];
+            n = fldata::npc::Npc{};
+            n.active = true;
+            n.alive = true;
+            n.zoneIndex = -2;
+            n.encounter = "m01a";
+            n.behavior = "mission";
+            n.name = sp.nickname;
+            n.respawnDelay = 1.0e9f;
+            n.respawnTimer = 0.0f;
+            resetMissionNpcStats(n, sp);
+        }
+        auto& n = g_npcWorld.npcs[idx];
+        n.name = sp.nickname;
+        n.faction = sp.affiliation;
+        n.hostile = sp.hostile;
+        n.pos = {sp.x, sp.y, sp.z};
+        n.routeLen = 0;
+        n.speed = 0.0f;
+        float dx = ppos[0] - sp.x;
+        float dy = ppos[1] - sp.y;
+        float dz = ppos[2] - sp.z;
+        float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (sp.followPlayer && sp.hostile == false) {
+            n.forward = {fwd[0], fwd[1], fwd[2]};
+        } else if (d > 0.01f) {
+            n.forward = {dx / d, dy / d, dz / d};
+        }
+        bool isInv = n.maxHull > 5.0e8f;
+        if (isInv != sp.invulnerable) resetMissionNpcStats(n, sp);
+    }
+    // Remove mission NPCs whose campaign ship is no longer spawned.
+    for (int i = 0; i < fldata::npc::kMaxNpcs; ++i) {
+        auto& n = g_npcWorld.npcs[i];
+        if (!n.active || n.zoneIndex != -2) continue;
+        bool found = false;
+        for (const auto& sp : g_campaignInterpreter.spaceShips()) {
+            if (sp.spawned && sp.alive && sp.nickname == n.name) { found = true; break; }
+        }
+        if (!found) {
+            n.active = false;
+            n.alive = false;
+            n.hull = 0.0f;
+            n.shield = 0.0f;
+        }
+    }
+}
+
+// Caller holds g_tradeMutex. Returns true when campaign state should autosave.
+static bool campaignSpaceTickLocked(const Renderer& r, const std::string& systemNick,
+                                    const float pos[3], float yaw, float pitch,
+                                    bool freeFlight) {
+    if (!g_campaignInterpreter.spaceArmed() && !g_campaignInterpreter.spaceActive())
+        return false;
+    bool dirty = false;
+    if (g_campaignInterpreter.spaceArmed() && freeFlight && !g_campaignInterpreter.spaceActive() &&
+        campaignEqualsCI(systemNick, "Li01")) {
+        bool fired = g_campaignInterpreter.dispatch("SpaceEnter");
+        LOGI("campaign m01a: SpaceEnter fired=%d objective=%s active=%zu", fired ? 1 : 0,
+             g_campaignInterpreter.currentObjective().c_str(),
+             g_campaignInterpreter.activeTriggers().size());
+        dirty |= fired;
+    }
+    static auto lastTick = std::chrono::steady_clock::now();
+    auto now = std::chrono::steady_clock::now();
+    float dt = std::chrono::duration<float>(now - lastTick).count();
+    lastTick = now;
+    if (!g_campaignInterpreter.spaceActive()) return dirty;
+    if (freeFlight && campaignEqualsCI(systemNick, "Li01")) {
+        dt = std::max(0.0f, std::min(dt, 0.1f));
+        g_campaignInterpreter.setPlayerSpacePos(pos[0], pos[1], pos[2]);
+        for (const auto& o : r.systemObjects)
+            g_campaignInterpreter.setSpaceObjectPos(o.nickname, o.pos[0], o.pos[1], o.pos[2]);
+        int followIdx = 0;
+        for (const auto& sp : g_campaignInterpreter.spaceShips()) {
+            if (!sp.spawned || !sp.alive || !sp.followPlayer) continue;
+            float ox = pos[0] - 140.0f - 70.0f * followIdx;
+            float oy = pos[1] + (followIdx % 2 ? 35.0f : -25.0f);
+            float oz = pos[2] + 110.0f + 55.0f * followIdx;
+            g_campaignInterpreter.setSpaceShipPos(sp.nickname, ox, oy, oz);
+            ++followIdx;
+        }
+        g_campaignInterpreter.tickSpace(dt);
+        float tx = 0.0f, ty = 0.0f, tz = 0.0f;
+        if (g_campaignInterpreter.takeSpaceTeleport(tx, ty, tz)) {
+            g_campaignTeleportX.store(tx);
+            g_campaignTeleportY.store(ty);
+            g_campaignTeleportZ.store(tz);
+            g_campaignTeleportReady.store(true);
+            LOGI("campaign m01a: teleport player %.0f %.0f %.0f objective=%s", tx, ty, tz,
+                 g_campaignInterpreter.currentObjective().c_str());
+            dirty = true;
+        }
+        if (g_campaignInterpreter.spaceCheckpointPending()) {
+            LOGI("campaign m01a: scripted save checkpoint objective=%s",
+                 g_campaignInterpreter.currentObjective().c_str());
+            dirty = true;
+        }
+        fldata::flight::State fst;
+        fst.yaw = yaw; fst.pitch = pitch;
+        float fwd[3];
+        fldata::flight::forward(fst, fwd);
+        syncCampaignMissionNpcsLocked(pos, fwd);
+    }
+    static std::string lastObj, lastComm;
+    std::string obj = g_campaignInterpreter.currentObjective();
+    if (obj != lastObj) {
+        std::string label = g_campaignInterpreter.objectiveText(g_nameResolver);
+        LOGI("campaign m01a: objective=%s text=\"%s\"", obj.c_str(), label.c_str());
+        lastObj = obj;
+        dirty = true;
+    }
+    std::string comm;
+    if (const auto* c = g_campaignInterpreter.currentComm())
+        comm = c->speaker + ":" + c->message;
+    if (comm != lastComm) {
+        LOGI("campaign m01a: comm=\"%s\"", comm.c_str());
+        lastComm = comm;
+    }
+    if (g_campaignInterpreter.missionFailed())
+        LOGI("campaign m01a: mission failed");
+    return dirty;
+}
+
 // Runs on the render thread each frame: loads the docked base's market and
 // autosaves on dock/launch transitions and every ~5 s while flying.
 static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::Vfs* vfs,
@@ -3985,13 +4182,20 @@ static void syncTradeState(Renderer& r, const std::string& systemNick, fldata::V
                  g_campaignInterpreter.currentObjective().c_str(),
                  g_campaignInterpreter.cue().kind.c_str());
         }
+        campaignDirty |= campaignSpaceTickLocked(
+            r, systemNick, pos, yaw, pitch,
+            dockSnap.phase == fldata::docking::Phase::Free);
         campaignSyncToPlayerLocked();
     }
     // Combat kills reported by the NPC event loop since the previous frame.
     std::vector<std::string> kills;
     kills.swap(g_recentKills);
     for (const std::string& victim : kills) {
-        if (!g_playerState.mission.active) break;
+        if (g_campaignInterpreter.spaceActive()) {
+            g_campaignInterpreter.reportShipDestroyed(victim);
+            campaignDirty = true;
+        }
+        if (!g_playerState.mission.active) continue;
         if (fldata::mission::reportKill(g_playerState.mission, victim)) {
             LOGI("mission: kill target=%s progress=%d/%d", victim.c_str(),
                  g_playerState.mission.progress, g_playerState.mission.targetCount);
@@ -4329,6 +4533,14 @@ void renderThread(ANativeWindow* window) {
                                 LOGI("Tradelane enter: lane=%d dest=%d rings=%zu speed=%.0f",
                                      g_tradelane.laneId, g_tradelane.destinationTextId,
                                      g_tradelane.path.size(), g_tradelane.speed);
+                                if (g_tradelane.path.size() >= 2) {
+                                    const auto& a = g_ringGraph.rings[g_tradelane.path[0]];
+                                    const auto& b = g_ringGraph.rings[g_tradelane.path[1]];
+                                    if (g_campaignInterpreter.dispatch(
+                                            "TLEntered", "Player", a.nickname, b.nickname)) {
+                                        savePlayerStateLocked();
+                                    }
+                                }
                                 laneActive = true;
                             } else {
                                 LOGI("Tradelane rejected: target=%s dist=%.0f m",
@@ -4460,6 +4672,12 @@ void renderThread(ANativeWindow* window) {
                             break;
                         }
                     } else if (g_tradelane.phase != fldata::tradelane::Phase::Idle) {
+                        fldata::tradelane::Phase prevPhase = g_tradelane.phase;
+                        int prevSeg = g_tradelane.segment;
+                        std::string farNick;
+                        if (!g_tradelane.path.empty()) {
+                            farNick = g_ringGraph.rings[g_tradelane.path.back()].nickname;
+                        }
                         bool done = fldata::tradelane::step(
                             g_tradelane, g_ringGraph, fldata::flight::kFixedDt);
                         for (int a = 0; a < 3; ++a) g_flight.pos[a] = g_tradelane.pos[a];
@@ -4467,9 +4685,23 @@ void renderThread(ANativeWindow* window) {
                         g_flight.pitch = g_tradelane.pitch;
                         g_flight.roll = 0.0f;
                         if (done) {
+                            if (g_campaignInterpreter.dispatch("TLExited", "Player", farNick)) {
+                                savePlayerStateLocked();
+                            }
                             LOGI("Tradelane complete: lane=%d dest=%d at (%.0f, %.0f, %.0f)",
                                  g_tradelane.laneId, g_tradelane.destinationTextId,
                                  g_flight.pos[0], g_flight.pos[1], g_flight.pos[2]);
+                        } else if (g_tradelane.phase == fldata::tradelane::Phase::Transit &&
+                                   (prevPhase == fldata::tradelane::Phase::Align ||
+                                    g_tradelane.segment != prevSeg) &&
+                                   g_tradelane.segment >= 1 &&
+                                   g_tradelane.segment < static_cast<int>(g_tradelane.path.size())) {
+                            const auto& a = g_ringGraph.rings[g_tradelane.path[g_tradelane.segment - 1]];
+                            const auto& b = g_ringGraph.rings[g_tradelane.path[g_tradelane.segment]];
+                            if (g_campaignInterpreter.dispatch(
+                                    "TLEntered", "Player", a.nickname, b.nickname)) {
+                                savePlayerStateLocked();
+                            }
                         }
                     } else if (g_dock.phase == fldata::docking::Phase::Free) {
                         fldata::flight::step(g_flight, in, fldata::flight::kFixedDt);
@@ -4756,6 +4988,12 @@ void renderThread(ANativeWindow* window) {
                 }
             }
             syncTradeState(r, activeSystemNick, sceneVfs.get(), periodicSave);
+            if (g_campaignTeleportReady.exchange(false)) {
+                std::lock_guard<std::mutex> lock(g_flightMutex);
+                g_flight.pos[0] = g_campaignTeleportX.load();
+                g_flight.pos[1] = g_campaignTeleportY.load();
+                g_flight.pos[2] = g_campaignTeleportZ.load();
+            }
             if (g_mapOpen.load() && !activeSystemNick.empty()) {
                 std::string snapshot = buildSystemMapSnapshot(r, activeSystemNick);
                 std::lock_guard<std::mutex> lock(g_mapMutex);
